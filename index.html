@@ -906,10 +906,10 @@
               <div class="settings-action-list">
                 <div class="settings-row" style="background:var(--green-50);border-color:var(--green-200)">
                   <div>
-                    <strong>Sync With Phone &amp; Other PC (E2E Encrypted)</strong>
-                    <p id="settingsSyncMeta">AES-256-GCM encrypted file, copy/paste code, or your own WebDAV/cloud URL.</p>
+                    <strong>Sync Your Phone &amp; Other PC</strong>
+                    <p id="settingsSyncMeta">Save a locked file or share a code to keep all your devices up to date.</p>
                   </div>
-                  <button class="btn btn-primary btn-sm" id="btnOpenSyncSettings" type="button">Open Sync Hub</button>
+                  <button class="btn btn-primary btn-sm" id="btnOpenSyncSettings" type="button">Sync Devices</button>
                 </div>
                 <div class="settings-row">
                   <div>
@@ -1345,171 +1345,209 @@
     </div>
   </div>
 
-  <!-- Direct Read-Only Bank Connection Modal (SimpleFIN Protocol) -->
+  <!-- Direct Read-Only Bank Connection Modal (Simple, Plain-English) -->
   <div class="modal-overlay" id="directBankModal" role="dialog" aria-modal="true" aria-labelledby="directBankTitle" hidden>
     <div class="modal modal-lg">
       <div class="modal-header">
         <div>
-          <h2 id="directBankTitle">Direct Read-Only Bank Connect</h2>
-          <p class="modal-sub">Pulls balances &amp; transactions via SimpleFIN (open read-only protocol) — strictly <strong>GET-only</strong>, cannot move money.</p>
+          <h2 id="directBankTitle">Connect Your Bank (View-Only)</h2>
+          <p class="modal-sub">Automatically grab your balances and spending — TrackCash can never move money or change your account.</p>
         </div>
         <button class="modal-close" data-close-modal="directBankModal" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div class="readonly-banner mb-12">
-          <span class="pill pill-green">READ-ONLY</span>
-          <span><strong>Zero write permissions:</strong> SimpleFIN tokens grant view-only access to balances and transactions. TrackCash stores your Access URL strictly on this device and never sends it to a TrackCash server.</span>
+          <span class="pill pill-green">VIEW-ONLY</span>
+          <span><strong>Safe &amp; private:</strong> You never type your bank password into TrackCash. This link only lets TrackCash look at balances and recent transactions.</span>
         </div>
 
         <div id="directBankSetupSection">
-          <div class="field-group mb-12">
-            <label class="field-label" for="sfSetupToken">SimpleFIN Setup Token (one-time Base64 token)</label>
-            <textarea id="sfSetupToken" class="input" rows="2" placeholder="Paste your Setup Token from beta-bridge.simplefin.org..."></textarea>
-            <span class="field-hint">Get a read-only token at <a href="https://beta-bridge.simplefin.org/" target="_blank" rel="noopener noreferrer">beta-bridge.simplefin.org</a> (supports 10,000+ banks; no ads, no bank password entered here).</span>
+          <div class="easy-steps mb-12">
+            <div class="easy-step"><span>1</span>Create a read-only link at <a href="https://beta-bridge.simplefin.org/" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a></div>
+            <div class="easy-step"><span>2</span>Paste your one-time setup code below</div>
+            <div class="easy-step"><span>3</span>Tap <strong>Connect Bank</strong></div>
           </div>
 
           <div class="field-group mb-12">
-            <label class="field-label" for="sfProxyUrl">Optional Local CORS Relay URL (only if browser blocks direct request)</label>
-            <input type="text" id="sfProxyUrl" class="input" placeholder="e.g., http://127.0.0.1:8788  (leave blank in Windows EXE / mobile app)" />
-            <span class="field-hint">Desktop browsers may block direct cross-origin requests. Run <code>scripts/simplefin-proxy.ps1</code> locally if needed so data still never passes through any third-party server.</span>
+            <label class="field-label" for="sfSetupToken">Paste Your Setup Code Here</label>
+            <textarea id="sfSetupToken" class="input" rows="2" placeholder="Paste the code copied from SimpleFIN..."></textarea>
           </div>
 
           <div class="btn-group">
-            <button class="btn btn-primary" id="btnSfConnect" type="button">Exchange Token &amp; Connect (Read-Only)</button>
-            <button class="btn btn-outline" id="btnSfSaveAccessDirectly" type="button">Or paste existing Access URL</button>
+            <button class="btn btn-primary" id="btnSfConnect" type="button">Connect Bank (View-Only)</button>
+            <button class="btn btn-outline" id="btnSfSaveAccessDirectly" type="button">I already have a link</button>
           </div>
           <div id="sfManualAccessWrap" hidden class="field-group mt-12">
-            <label class="field-label" for="sfAccessUrlInput">Existing SimpleFIN Access URL (starts with https://...)</label>
-            <input type="password" id="sfAccessUrlInput" class="input" placeholder="https://user:pass@beta-bridge.simplefin.org/simplefin" autocomplete="off" />
-            <button class="btn btn-primary btn-sm mt-12" id="btnSfApplyAccessUrl" type="button">Save Access URL Locally</button>
+            <label class="field-label" for="sfAccessUrlInput">Paste Your Existing SimpleFIN Link</label>
+            <input type="password" id="sfAccessUrlInput" class="input" placeholder="https://..." autocomplete="off" />
+            <button class="btn btn-primary btn-sm mt-12" id="btnSfApplyAccessUrl" type="button">Save Link on This Device</button>
           </div>
+
+          <details class="advanced-toggle mt-16">
+            <summary>Troubleshooting &amp; advanced options</summary>
+            <div class="advanced-body">
+              <div class="field-group">
+                <label class="field-label" for="sfProxyUrl">Local Browser Helper Address (Optional)</label>
+                <input type="text" id="sfProxyUrl" class="input input-sm" style="width:100%" placeholder="http://127.0.0.1:8788 (only needed if your browser blocks the connection)" />
+                <span class="field-hint">Leave blank in the Windows desktop app or phone app. On a desktop web browser, run <code>scripts/simplefin-proxy.ps1</code> if you see a connection error.</span>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div id="directBankConnectedSection" hidden>
           <div class="csv-summary-bar" id="sfConnectedSummary">
-            <span>Status: <strong class="text-green">Connected (Read-Only)</strong></span>
-            <span id="sfLastPullText">Never synced</span>
+            <span>Status: <strong class="text-green">Connected (View-Only)</strong></span>
+            <span id="sfLastPullText">Ready to refresh</span>
           </div>
-          <div class="form-grid mb-12">
-            <div class="field-group">
-              <label class="field-label" for="sfSyncDays">Pull Transactions From Last</label>
-              <select id="sfSyncDays" class="input">
-                <option value="7">7 days (This week)</option>
-                <option value="14">14 days</option>
-                <option value="30" selected>30 days</option>
-                <option value="60">60 days</option>
-              </select>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="sfProxyUrlConnected">Local CORS Relay (optional)</label>
-              <input type="text" id="sfProxyUrlConnected" class="input" placeholder="Leave blank for direct connect" />
-            </div>
+          <div class="field-group mb-12" style="max-width:260px">
+            <label class="field-label" for="sfSyncDays">Grab Transactions From Past</label>
+            <select id="sfSyncDays" class="input">
+              <option value="7">7 days (This week)</option>
+              <option value="14">14 days</option>
+              <option value="30" selected>30 days (Past month)</option>
+              <option value="60">60 days</option>
+            </select>
           </div>
           <div class="btn-group mb-12">
-            <button class="btn btn-primary" id="btnSfSyncNow" type="button">Grab Latest Balances &amp; Transactions (GET Only)</button>
+            <button class="btn btn-primary" id="btnSfSyncNow" type="button">Refresh Balances &amp; Spending</button>
             <button class="btn btn-danger-outline" id="btnSfDisconnect" type="button">Disconnect</button>
           </div>
           <div id="sfSyncResultArea"></div>
+
+          <details class="advanced-toggle mt-12">
+            <summary>Troubleshooting options</summary>
+            <div class="advanced-body">
+              <div class="field-group">
+                <label class="field-label" for="sfProxyUrlConnected">Local Browser Helper Address (Optional)</label>
+                <input type="text" id="sfProxyUrlConnected" class="input input-sm" style="width:100%" placeholder="Leave blank for normal use" />
+              </div>
+            </div>
+          </details>
         </div>
 
         <p class="lock-error mt-12" id="sfErrorMsg" hidden></p>
       </div>
       <div class="modal-footer">
-        <span class="wizard-progress">Strictly read-only · Zero transfers possible</span>
+        <span class="wizard-progress">View-only · Cannot move money</span>
         <button class="btn btn-outline" data-close-modal="directBankModal" type="button">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- Phone & Other PC Sync Hub Modal (E2E Encrypted AES-256-GCM) -->
+  <!-- Phone & Other PC Sync Hub Modal (Simple, Everyday UX) -->
   <div class="modal-overlay" id="syncModal" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle" hidden>
     <div class="modal modal-lg">
       <div class="modal-header">
         <div>
-          <h2 id="syncModalTitle">Sync With Phone &amp; Other PC</h2>
-          <p class="modal-sub">End-to-end encrypted with <strong>AES-256-GCM + PBKDF2</strong> before leaving your device — no TrackCash cloud server.</p>
+          <h2 id="syncModalTitle">Sync Your Devices</h2>
+          <p class="modal-sub">Keep TrackCash updated between your phone, laptop, and spouse’s device — privately locked with your password.</p>
         </div>
         <button class="modal-close" data-close-modal="syncModal" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="sync-top-meta mb-12">
-          <div class="field-group" style="flex:1">
-            <label class="field-label" for="syncDeviceName">This Device Name</label>
-            <input type="text" id="syncDeviceName" class="input input-sm" style="width:100%" placeholder="e.g., Home PC, iPhone, Wife's Laptop" />
-          </div>
-          <div class="field-group" style="flex:1">
-            <label class="field-label" for="syncPassphrase">Sync Passphrase (encrypts &amp; decrypts) *</label>
-            <input type="password" id="syncPassphrase" class="input input-sm" style="width:100%" placeholder="Enter a strong shared passphrase" autocomplete="off" />
+        <!-- Friendly Status Banner -->
+        <div class="sync-status-card mb-12">
+          <div class="sync-status-icon" aria-hidden="true">&#10003;</div>
+          <div>
+            <strong id="syncDeviceSummary">Ready to sync this device</strong>
+            <span id="syncStatusNote">Never synced yet · Everything stays private on your devices</span>
           </div>
         </div>
 
-        <div class="segmented mb-12" id="syncTabBar" role="tablist">
-          <button class="seg-btn active" data-synctab="file" type="button">Encrypted File (.tcsync)</button>
-          <button class="seg-btn" data-synctab="code" type="button">Copy / Paste Code</button>
-          <button class="seg-btn" data-synctab="url" type="button">Private Sync URL (WebDAV)</button>
+        <!-- Step 1: Simple Password -->
+        <div class="sync-password-box mb-12">
+          <label class="field-label" for="syncPassphrase">Step 1 — Choose or Enter Your Sync Password</label>
+          <div class="pw-input-row">
+            <input type="password" id="syncPassphrase" class="input" placeholder="Use the same password on your phone &amp; PC" autocomplete="off" />
+            <button class="btn btn-outline btn-sm" id="btnToggleSyncPw" type="button">Show</button>
+          </div>
+          <span class="field-hint">This password locks your data so nobody else (not even iCloud or Google Drive) can read it.</span>
         </div>
 
-        <div class="field-group mb-12">
-          <label class="field-label">When Importing From Another Device</label>
-          <div class="kind-picker kind-picker-2" id="syncMergeModePicker">
-            <button class="kind-opt active" data-merge="merge" type="button">
-              <strong>Smart Merge (Recommended)</strong>
-              <span>Combines new items from both devices</span>
-            </button>
-            <button class="kind-opt" data-merge="replace" type="button">
-              <strong>Replace This Device</strong>
-              <span>Use incoming snapshot exactly</span>
-            </button>
+        <!-- Step 2: Two Big Friendly Cards -->
+        <div class="field-label mb-8">Step 2 — Send or Receive Your Data</div>
+        <div class="sync-simple-grid">
+          <div class="sync-action-card send">
+            <div class="sync-card-badge">On this device</div>
+            <h3>Send to Phone / PC</h3>
+            <p>Saves a locked copy you can put in iCloud Drive, Google Drive, OneDrive, AirDrop, or text to yourself.</p>
+            <div class="sync-card-btns">
+              <button class="btn btn-primary btn-block" id="btnExportEncryptedSync" type="button">Save Sync File</button>
+              <button class="btn btn-outline btn-block" id="btnQuickShareCode" type="button">Share / Copy Code</button>
+            </div>
+          </div>
+
+          <div class="sync-action-card receive">
+            <div class="sync-card-badge">From other device</div>
+            <h3>Get Latest Data</h3>
+            <p>Loads your saved sync file or pasted code and <strong>automatically combines</strong> new entries without losing anything.</p>
+            <div class="sync-card-btns">
+              <label class="btn btn-primary btn-block file-label">
+                Open Sync File
+                <input type="file" id="importEncryptedSyncInput" accept=".tcsync,.json,application/json" hidden />
+              </label>
+              <button class="btn btn-outline btn-block" id="btnTogglePasteBox" type="button">Paste a Code Instead</button>
+            </div>
           </div>
         </div>
 
-        <!-- Tab 1: Encrypted File (.tcsync) -->
-        <div class="sync-pane" id="syncPane-file">
-          <p class="field-hint mb-12">Save <code>trackcash.tcsync</code> to iCloud Drive, Google Drive, OneDrive, Dropbox, or AirDrop it to your phone. Because it is AES-256-GCM encrypted, even the cloud provider cannot read your finances.</p>
-          <div class="btn-group">
-            <button class="btn btn-primary" id="btnExportEncryptedSync" type="button">Export Encrypted .tcsync File</button>
-            <label class="btn btn-outline file-label">
-              Import &amp; Sync .tcsync File
-              <input type="file" id="importEncryptedSyncInput" accept=".tcsync,.json,application/json" hidden />
-            </label>
+        <!-- Optional simple paste box (hidden until user clicks Share/Copy or Paste) -->
+        <div id="syncCodeDrawer" class="sync-code-drawer mt-12" hidden>
+          <div class="field-group">
+            <label class="field-label" for="syncCodeBox" id="syncCodeLabel">Sync Code</label>
+            <textarea id="syncCodeBox" class="input sync-code-box" rows="3" placeholder="Paste the code you copied from your other device..."></textarea>
           </div>
-        </div>
-
-        <!-- Tab 2: Copy / Paste Encrypted Code -->
-        <div class="sync-pane" id="syncPane-code" hidden>
-          <p class="field-hint mb-12">Generate an encrypted sync string to paste into Signal "Note to Self", Apple Notes, or email to your phone/other PC, then paste it on the other device.</p>
-          <div class="btn-group mb-12">
-            <button class="btn btn-primary btn-sm" id="btnGenSyncCode" type="button">Generate Encrypted Code</button>
+          <div class="btn-group mt-12">
             <button class="btn btn-outline btn-sm" id="btnCopySyncCode" type="button">Copy Code</button>
-          </div>
-          <textarea id="syncCodeBox" class="input sync-code-box" rows="4" placeholder="Encrypted sync code appears here, or paste a code from your other device..."></textarea>
-          <button class="btn btn-primary btn-sm mt-12" id="btnApplySyncCode" type="button">Decrypt &amp; Sync Code Into This Device</button>
-        </div>
-
-        <!-- Tab 3: Private WebDAV / Self-Hosted URL -->
-        <div class="sync-pane" id="syncPane-url" hidden>
-          <p class="field-hint mb-12">Optional: point TrackCash at your own self-hosted WebDAV / Nextcloud / private HTTPS endpoint to Push &amp; Pull the encrypted <code>.tcsync</code> blob directly between your PC and phone.</p>
-          <div class="form-grid mb-12">
-            <div class="field-group col-span-2">
-              <label class="field-label" for="syncRemoteUrl">Private Encrypted Endpoint URL (HTTPS)</label>
-              <input type="url" id="syncRemoteUrl" class="input" placeholder="https://your-nextcloud.example/remote.php/dav/files/you/trackcash.tcsync" />
-            </div>
-            <div class="field-group col-span-2">
-              <label class="field-label" for="syncRemoteAuth">Optional Authorization Header (e.g., Basic ... or Bearer ...)</label>
-              <input type="password" id="syncRemoteAuth" class="input" placeholder="Optional — stored locally only" autocomplete="off" />
-            </div>
-          </div>
-          <div class="btn-group">
-            <button class="btn btn-primary" id="btnPushRemoteSync" type="button">Push Encrypted Snapshot &uarr;</button>
-            <button class="btn btn-outline" id="btnPullRemoteSync" type="button">Pull &amp; Merge &darr;</button>
+            <button class="btn btn-primary btn-sm" id="btnApplySyncCode" type="button">Update This Device</button>
           </div>
         </div>
 
-        <p class="field-hint mt-12" id="syncStatusNote">Never synced yet on this device.</p>
         <p class="lock-error mt-12" id="syncErrorMsg" hidden></p>
+
+        <!-- Cleanly tucked-away Advanced Options -->
+        <details class="advanced-toggle mt-16">
+          <summary>Advanced options (optional)</summary>
+          <div class="advanced-body">
+            <div class="form-grid mb-12">
+              <div class="field-group">
+                <label class="field-label" for="syncDeviceName">Device Nickname</label>
+                <input type="text" id="syncDeviceName" class="input input-sm" style="width:100%" placeholder="e.g., Home PC, iPhone" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">When Importing Data</label>
+                <div class="kind-picker kind-picker-2" id="syncMergeModePicker">
+                  <button class="kind-opt active" data-merge="merge" type="button">
+                    <strong>Combine Both</strong>
+                    <span>Safest · keeps new items</span>
+                  </button>
+                  <button class="kind-opt" data-merge="replace" type="button">
+                    <strong>Replace All</strong>
+                    <span>Exact copy of incoming</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-group mb-12">
+              <label class="field-label" for="syncRemoteUrl">Self-Hosted Cloud / WebDAV Link (Optional)</label>
+              <input type="url" id="syncRemoteUrl" class="input input-sm" style="width:100%" placeholder="https://your-cloud/trackcash.tcsync" />
+            </div>
+            <div class="field-group mb-12">
+              <label class="field-label" for="syncRemoteAuth">Server Login Header (Optional)</label>
+              <input type="password" id="syncRemoteAuth" class="input input-sm" style="width:100%" placeholder="Optional" autocomplete="off" />
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-outline btn-sm" id="btnPushRemoteSync" type="button">Upload to Server &uarr;</button>
+              <button class="btn btn-outline btn-sm" id="btnPullRemoteSync" type="button">Download &amp; Combine &darr;</button>
+            </div>
+            <p class="field-hint mt-12">Technical note: Sync uses bank-grade AES-256-GCM encryption (PBKDF2-SHA256) entirely inside your device before anything is saved or sent.</p>
+          </div>
+        </details>
       </div>
       <div class="modal-footer">
-        <span class="wizard-progress">E2E Encrypted · AES-256-GCM · Zero TrackCash servers</span>
+        <span class="wizard-progress">Private · Locked with your password · No TrackCash cloud</span>
         <button class="btn btn-outline" data-close-modal="syncModal" type="button">Done</button>
       </div>
     </div>

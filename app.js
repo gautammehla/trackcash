@@ -2061,14 +2061,29 @@ function applyIncomingSyncState(incomingRaw, mode = 'merge') {
   saveState(merged);
 }
 
+function detectFriendlyDeviceName() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android Phone';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac';
+  if (/Windows/i.test(ua)) return 'Windows PC';
+  return 'My Device';
+}
+
 function openSyncModal() {
-  document.getElementById('syncDeviceName').value = state.sync.deviceName || 'My Device';
+  if (!state.sync.deviceName || state.sync.deviceName === 'My Device') {
+    state.sync.deviceName = detectFriendlyDeviceName();
+  }
+  document.getElementById('syncDeviceName').value = state.sync.deviceName;
   document.getElementById('syncRemoteUrl').value = state.sync.remoteUrl || '';
   document.getElementById('syncRemoteAuth').value = state.sync.remoteAuth || '';
   document.getElementById('syncErrorMsg').hidden = true;
+  document.getElementById('syncCodeDrawer').hidden = true;
+  document.getElementById('syncDeviceSummary').textContent = `This device: ${state.sync.deviceName}`;
   document.getElementById('syncStatusNote').textContent = state.sync.lastSyncedAt
-    ? `Last synced on this device: ${new Date(state.sync.lastSyncedAt).toLocaleString()}`
-    : 'Never synced yet on this device.';
+    ? `Last updated ${new Date(state.sync.lastSyncedAt).toLocaleString()} · Everything stays private`
+    : 'Not synced yet · Use the same password on your phone & PC';
   openModal('syncModal');
 }
 
@@ -2503,15 +2518,14 @@ function bindEvents() {
     showToast('Disconnected read-only bank access.');
   });
 
-  // Phone & Other PC Sync Hub (E2E Encrypted)
+  // Phone & Other PC Sync Hub (Simple, Friendly UX)
   document.getElementById('btnOpenSyncSidebar').addEventListener('click', openSyncModal);
   document.getElementById('btnOpenSyncSettings').addEventListener('click', openSyncModal);
-  document.querySelectorAll('#syncTabBar .seg-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#syncTabBar .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.sync-pane').forEach((p) => { p.hidden = p.id !== `syncPane-${btn.dataset.synctab}`; });
-      setSyncError('');
-    });
+  document.getElementById('btnToggleSyncPw').addEventListener('click', () => {
+    const pw = document.getElementById('syncPassphrase');
+    const isPw = pw.type === 'password';
+    pw.type = isPw ? 'text' : 'password';
+    document.getElementById('btnToggleSyncPw').textContent = isPw ? 'Hide' : 'Show';
   });
   document.querySelectorAll('#syncMergeModePicker .kind-opt').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2520,18 +2534,24 @@ function bindEvents() {
     });
   });
   document.getElementById('syncDeviceName').addEventListener('change', (e) => {
-    state.sync.deviceName = e.target.value.trim() || 'My Device';
+    state.sync.deviceName = e.target.value.trim() || detectFriendlyDeviceName();
+    document.getElementById('syncDeviceSummary').textContent = `This device: ${state.sync.deviceName}`;
     saveState();
   });
   document.getElementById('btnExportEncryptedSync').addEventListener('click', async () => {
     setSyncError('');
     try {
-      const env = await encryptSyncEnvelope(document.getElementById('syncPassphrase').value);
+      const pw = document.getElementById('syncPassphrase').value;
+      if (!pw || pw.length < 4) {
+        document.getElementById('syncPassphrase').focus();
+        throw new Error('First type a Sync Password in Step 1 (at least 4 characters).');
+      }
+      const env = await encryptSyncEnvelope(pw);
       state.sync.lastSyncedAt = new Date().toISOString();
       saveState();
-      downloadFile('trackcash.tcsync', JSON.stringify(env), 'application/json');
-      document.getElementById('syncStatusNote').textContent = `Exported encrypted .tcsync · ${new Date().toLocaleString()}`;
-      showToast('Encrypted .tcsync file exported!');
+      downloadFile('TrackCash-Sync.tcsync', JSON.stringify(env), 'application/json');
+      document.getElementById('syncStatusNote').textContent = `Saved sync file · ${new Date().toLocaleString()}`;
+      showToast('Saved TrackCash-Sync.tcsync! Put it in iCloud, Drive, or email it to yourself.');
     } catch (err) { setSyncError(err.message); }
   });
   document.getElementById('importEncryptedSyncInput').addEventListener('change', (e) => {
@@ -2541,50 +2561,98 @@ function bindEvents() {
     const reader = new FileReader();
     reader.onload = async () => {
       try {
+        const pw = document.getElementById('syncPassphrase').value;
+        if (!pw || pw.length < 4) {
+          document.getElementById('syncPassphrase').focus();
+          throw new Error('Enter the same Sync Password in Step 1 to open this file.');
+        }
         const env = JSON.parse(String(reader.result || '{}'));
-        const decrypted = await decryptSyncEnvelope(env, document.getElementById('syncPassphrase').value);
+        const decrypted = await decryptSyncEnvelope(env, pw);
         applyIncomingSyncState(decrypted, syncMergeMode);
-        document.getElementById('syncStatusNote').textContent = `Synced from "${env.deviceName || 'other device'}" · ${new Date().toLocaleString()}`;
+        document.getElementById('syncStatusNote').textContent = `Updated from "${env.deviceName || 'other device'}" · ${new Date().toLocaleString()}`;
         navigate(currentView);
-        showToast(`Encrypted sync (${syncMergeMode}) complete!`);
+        showToast('Your devices are now synced!');
       } catch (err) { setSyncError(err.message); }
     };
     reader.readAsText(file);
     e.target.value = '';
   });
-  document.getElementById('btnGenSyncCode').addEventListener('click', async () => {
+  document.getElementById('btnQuickShareCode').addEventListener('click', async () => {
     setSyncError('');
     try {
-      const env = await encryptSyncEnvelope(document.getElementById('syncPassphrase').value);
+      const pw = document.getElementById('syncPassphrase').value;
+      if (!pw || pw.length < 4) {
+        document.getElementById('syncPassphrase').focus();
+        throw new Error('First type a Sync Password in Step 1 (at least 4 characters).');
+      }
+      const env = await encryptSyncEnvelope(pw);
       const code = `TC1:${bytesToBase64(new TextEncoder().encode(JSON.stringify(env)))}`;
+      const drawer = document.getElementById('syncCodeDrawer');
+      drawer.hidden = false;
+      document.getElementById('syncCodeLabel').textContent = 'Your Locked Sync Code (Send to your phone or PC)';
       document.getElementById('syncCodeBox').value = code;
-      showToast('Encrypted sync code generated!');
+      document.getElementById('btnApplySyncCode').hidden = true;
+      document.getElementById('btnCopySyncCode').hidden = false;
+
+      // Use native mobile Share Sheet when available (AirDrop, Messages, WhatsApp, Notes)
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'TrackCash Sync Code', text: code });
+          showToast('Shared locked sync code!');
+          return;
+        } catch {
+          // User canceled share sheet — fall through to copy
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast('Locked sync code copied! Paste it into Notes or Messages to your phone.');
+      } catch {
+        document.getElementById('syncCodeBox').select();
+        showToast('Code ready — press Copy to send it to your other device.');
+      }
     } catch (err) { setSyncError(err.message); }
+  });
+  document.getElementById('btnTogglePasteBox').addEventListener('click', () => {
+    setSyncError('');
+    const drawer = document.getElementById('syncCodeDrawer');
+    drawer.hidden = false;
+    document.getElementById('syncCodeLabel').textContent = 'Paste Your Shared Sync Code';
+    document.getElementById('syncCodeBox').value = '';
+    document.getElementById('syncCodeBox').focus();
+    document.getElementById('btnCopySyncCode').hidden = true;
+    document.getElementById('btnApplySyncCode').hidden = false;
   });
   document.getElementById('btnCopySyncCode').addEventListener('click', async () => {
     const val = document.getElementById('syncCodeBox').value.trim();
-    if (!val) return setSyncError('Generate a code first.');
-    try { await navigator.clipboard.writeText(val); showToast('Encrypted sync code copied!'); }
+    if (!val) return setSyncError('Nothing to copy yet.');
+    try { await navigator.clipboard.writeText(val); showToast('Copied! Send it to your other device.'); }
     catch { document.getElementById('syncCodeBox').select(); showToast('Select & copy the highlighted code.'); }
   });
   document.getElementById('btnApplySyncCode').addEventListener('click', async () => {
     setSyncError('');
     try {
+      const pw = document.getElementById('syncPassphrase').value;
+      if (!pw || pw.length < 4) {
+        document.getElementById('syncPassphrase').focus();
+        throw new Error('Enter the same Sync Password in Step 1 first.');
+      }
       const raw = document.getElementById('syncCodeBox').value.trim();
-      if (!raw.startsWith('TC1:')) throw new Error('Code must start with TC1:');
+      if (!raw.startsWith('TC1:')) throw new Error('Please paste the full sync code starting with TC1:');
       const env = JSON.parse(new TextDecoder().decode(base64ToBytes(raw.slice(4))));
-      const decrypted = await decryptSyncEnvelope(env, document.getElementById('syncPassphrase').value);
+      const decrypted = await decryptSyncEnvelope(env, pw);
       applyIncomingSyncState(decrypted, syncMergeMode);
-      document.getElementById('syncStatusNote').textContent = `Merged code from "${env.deviceName || 'other device'}" · ${new Date().toLocaleString()}`;
+      document.getElementById('syncStatusNote').textContent = `Updated from "${env.deviceName || 'other device'}" · ${new Date().toLocaleString()}`;
+      document.getElementById('syncCodeDrawer').hidden = true;
       navigate(currentView);
-      showToast('Encrypted sync code applied!');
+      showToast('This device is now synced!');
     } catch (err) { setSyncError(err.message); }
   });
   document.getElementById('btnPushRemoteSync').addEventListener('click', async () => {
     setSyncError('');
     const url = document.getElementById('syncRemoteUrl').value.trim();
     const auth = document.getElementById('syncRemoteAuth').value.trim();
-    if (!url) return setSyncError('Enter your private WebDAV / HTTPS endpoint URL.');
+    if (!url) return setSyncError('Enter your cloud / WebDAV link first.');
     try {
       const env = await encryptSyncEnvelope(document.getElementById('syncPassphrase').value);
       state.sync.remoteUrl = url;
@@ -2595,15 +2663,15 @@ function bindEvents() {
       if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
       state.sync.lastSyncedAt = new Date().toISOString();
       saveState();
-      document.getElementById('syncStatusNote').textContent = `Pushed encrypted snapshot · ${new Date().toLocaleString()}`;
-      showToast('Encrypted snapshot pushed!');
-    } catch (err) { setSyncError(`Push failed: ${err.message}`); }
+      document.getElementById('syncStatusNote').textContent = `Uploaded to cloud link · ${new Date().toLocaleString()}`;
+      showToast('Uploaded securely!');
+    } catch (err) { setSyncError(`Upload failed: ${err.message}`); }
   });
   document.getElementById('btnPullRemoteSync').addEventListener('click', async () => {
     setSyncError('');
     const url = document.getElementById('syncRemoteUrl').value.trim();
     const auth = document.getElementById('syncRemoteAuth').value.trim();
-    if (!url) return setSyncError('Enter your private WebDAV / HTTPS endpoint URL.');
+    if (!url) return setSyncError('Enter your cloud / WebDAV link first.');
     try {
       const headers = {};
       if (auth) headers.Authorization = auth;
@@ -2614,10 +2682,10 @@ function bindEvents() {
       state.sync.remoteUrl = url;
       state.sync.remoteAuth = auth;
       applyIncomingSyncState(decrypted, syncMergeMode);
-      document.getElementById('syncStatusNote').textContent = `Pulled & synced · ${new Date().toLocaleString()}`;
+      document.getElementById('syncStatusNote').textContent = `Updated from cloud link · ${new Date().toLocaleString()}`;
       navigate(currentView);
-      showToast('Pulled & decrypted remote snapshot!');
-    } catch (err) { setSyncError(`Pull failed: ${err.message}`); }
+      showToast('Downloaded & synced!');
+    } catch (err) { setSyncError(`Download failed: ${err.message}`); }
   });
   document.getElementById('csvFileInput').addEventListener('change', (e) => { if (e.target.files?.[0]) handleCsvUpload(e.target.files[0]); });
   document.getElementById('btnApplyCsvToCheckin').addEventListener('click', applyCsvToWeeklyCheckin);
