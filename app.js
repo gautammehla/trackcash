@@ -55,6 +55,8 @@ let wizardSelectedCats = new Set();
 let wizardStep = 1;
 let parsedCsvResult = null;
 let profileDraftMembers = [];
+let syncMergeMode = 'merge';
+let lastSfTransactions = [];
 
 const MEMBER_COLORS = ['#1B7A54', '#2F6690', '#A77A12', '#7D638A', '#B84A39', '#2A7B76'];
 
@@ -80,6 +82,7 @@ function normalizeState(parsed) {
   return {
     version: 3,
     isSampleData: Boolean(parsed.isSampleData),
+    updatedAt: parsed.updatedAt || new Date().toISOString(),
     cashOnHand: Number(parsed.cashOnHand) || 0,
     syncCashFromAccounts: parsed.syncCashFromAccounts !== false,
     emergencyGoal: Number(parsed.emergencyGoal) || 10000,
@@ -106,6 +109,15 @@ function normalizeState(parsed) {
     checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
     privacy: {
       pinHash: parsed.privacy?.pinHash || null,
+    },
+    sync: {
+      deviceName: String(parsed.sync?.deviceName || 'My Device'),
+      lastSyncedAt: parsed.sync?.lastSyncedAt || null,
+      remoteUrl: parsed.sync?.remoteUrl || '',
+      remoteAuth: parsed.sync?.remoteAuth || '',
+      simplefinAccessUrl: parsed.sync?.simplefinAccessUrl || '',
+      simplefinProxyUrl: parsed.sync?.simplefinProxyUrl || '',
+      simplefinLastPull: parsed.sync?.simplefinLastPull || null,
     },
     settings: {
       extraMonthlyPayment: Number(parsed.settings?.extraMonthlyPayment ?? 250),
@@ -146,7 +158,7 @@ function loadState() {
 state = loadState();
 
 function saveState(next = state) {
-  state = normalizeState(next);
+  state = normalizeState({ ...next, updatedAt: new Date().toISOString() });
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (err) {
@@ -1916,6 +1928,326 @@ function renderSettingsView() {
   document.getElementById('settingSyncCashFromAccounts').checked = state.syncCashFromAccounts !== false;
   document.getElementById('settingCashBalance').value = state.cashOnHand;
   document.getElementById('settingEmergencyGoal').value = state.emergencyGoal;
+  const sm = document.getElementById('settingsSyncMeta');
+  if (sm) {
+    sm.textContent = state.sync?.lastSyncedAt
+      ? `Last synced ${new Date(state.sync.lastSyncedAt).toLocaleString()} · Device: ${state.sync.deviceName}`
+      : 'AES-256-GCM encrypted file, copy/paste code, or your own WebDAV/cloud URL.';
+  }
+}
+
+/* ==================== E2E ENCRYPTED SYNC (PHONE & OTHER PC) ==================== */
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64.trim());
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function deriveAesKey(passphrase, saltBytes) {
+  const enc = new TextEncoder();
+  const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: saltBytes, iterations: 250000, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+function getSyncableStateSnapshot() {
+  // Never bundle device-specific SimpleFIN access token or WebDAV auth header inside sync blobs
+  const clone = JSON.parse(JSON.stringify(state));
+  delete clone.sync;
+  delete clone.privacy;
+  return clone;
+}
+
+async function encryptSyncEnvelope(passphrase) {
+  if (!passphrase || passphrase.length < 4) throw new Error('Enter a sync passphrase (at least 4 characters).');
+  if (!window.crypto?.subtle) throw new Error('Web Crypto API is unavailable in this context (use HTTPS or localhost).');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(passphrase, salt);
+  const plaintext = new TextEncoder().encode(JSON.stringify(getSyncableStateSnapshot()));
+  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  return {
+    format: 'trackcash-e2ee-v1',
+    alg: 'AES-256-GCM',
+    kdf: 'PBKDF2-SHA256',
+    iterations: 250000,
+    updatedAt: state.updatedAt,
+    deviceName: state.sync.deviceName,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(new Uint8Array(cipherBuf)),
+  };
+}
+
+async function decryptSyncEnvelope(envelope, passphrase) {
+  if (!passphrase || passphrase.length < 4) throw new Error('Enter the sync passphrase used to encrypt this data.');
+  if (!envelope || envelope.format !== 'trackcash-e2ee-v1') throw new Error('Not a valid TrackCash encrypted sync bundle.');
+  const salt = base64ToBytes(envelope.salt);
+  const iv = base64ToBytes(envelope.iv);
+  const cipherBytes = base64ToBytes(envelope.ciphertext);
+  const key = await deriveAesKey(passphrase, salt);
+  let plainBuf;
+  try {
+    plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBytes);
+  } catch {
+    throw new Error('Decryption failed — wrong passphrase or corrupted sync file.');
+  }
+  return JSON.parse(new TextDecoder().decode(plainBuf));
+}
+
+function mergeById(localArr, remoteArr, incomingIsNewer) {
+  const map = new Map();
+  (localArr || []).forEach((item) => map.set(item.id, item));
+  (remoteArr || []).forEach((item) => {
+    if (!map.has(item.id) || incomingIsNewer) map.set(item.id, item);
+  });
+  return Array.from(map.values());
+}
+
+function applyIncomingSyncState(incomingRaw, mode = 'merge') {
+  const localSync = { ...state.sync, lastSyncedAt: new Date().toISOString() };
+  const localPrivacy = { ...state.privacy };
+  const incoming = normalizeState({ ...incomingRaw, sync: localSync, privacy: localPrivacy });
+
+  if (mode === 'replace') {
+    incoming.sync = localSync;
+    incoming.privacy = localPrivacy;
+    saveState(incoming);
+    return;
+  }
+
+  // Smart Merge
+  const incomingIsNewer = new Date(incomingRaw.updatedAt || 0) >= new Date(state.updatedAt || 0);
+  const mergedMembers = mergeById(state.profile.members, incoming.profile.members, incomingIsNewer);
+  const mergedCheckinMap = new Map();
+  state.checkins.forEach((c) => mergedCheckinMap.set(c.weekStart, c));
+  incoming.checkins.forEach((c) => {
+    if (!mergedCheckinMap.has(c.weekStart) || incomingIsNewer) mergedCheckinMap.set(c.weekStart, c);
+  });
+
+  const merged = {
+    ...(incomingIsNewer ? incoming : state),
+    isSampleData: false,
+    profile: {
+      mode: (incoming.profile.mode === 'family' || state.profile.mode === 'family') ? 'family' : 'solo',
+      householdName: incomingIsNewer ? incoming.profile.householdName : state.profile.householdName,
+      members: mergedMembers,
+    },
+    accounts: mergeById(state.accounts, incoming.accounts, incomingIsNewer),
+    debts: mergeById(state.debts, incoming.debts, incomingIsNewer),
+    subscriptions: mergeById(state.subscriptions, incoming.subscriptions, incomingIsNewer),
+    checkins: Array.from(mergedCheckinMap.values()),
+    sync: localSync,
+    privacy: localPrivacy,
+  };
+  if (merged.syncCashFromAccounts && merged.accounts.length > 0) {
+    const liquid = merged.accounts
+      .filter((a) => (ACCOUNT_TYPES[a.type] || {}).liquid)
+      .reduce((s, a) => s + (Number(a.balance) || 0), 0);
+    merged.cashOnHand = liquid;
+  }
+  saveState(merged);
+}
+
+function openSyncModal() {
+  document.getElementById('syncDeviceName').value = state.sync.deviceName || 'My Device';
+  document.getElementById('syncRemoteUrl').value = state.sync.remoteUrl || '';
+  document.getElementById('syncRemoteAuth').value = state.sync.remoteAuth || '';
+  document.getElementById('syncErrorMsg').hidden = true;
+  document.getElementById('syncStatusNote').textContent = state.sync.lastSyncedAt
+    ? `Last synced on this device: ${new Date(state.sync.lastSyncedAt).toLocaleString()}`
+    : 'Never synced yet on this device.';
+  openModal('syncModal');
+}
+
+function setSyncError(msg) {
+  const el = document.getElementById('syncErrorMsg');
+  if (!msg) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false;
+  el.textContent = msg;
+}
+
+/* ==================== DIRECT READ-ONLY BANK CONNECT (SIMPLEFIN) ==================== */
+function openDirectBankModal() {
+  document.getElementById('sfErrorMsg').hidden = true;
+  document.getElementById('sfProxyUrl').value = state.sync.simplefinProxyUrl || '';
+  document.getElementById('sfProxyUrlConnected').value = state.sync.simplefinProxyUrl || '';
+  const connected = Boolean(state.sync.simplefinAccessUrl);
+  document.getElementById('directBankSetupSection').hidden = connected;
+  document.getElementById('directBankConnectedSection').hidden = !connected;
+  document.getElementById('sfLastPullText').textContent = state.sync.simplefinLastPull
+    ? `Last pulled: ${new Date(state.sync.simplefinLastPull).toLocaleString()}`
+    : 'Ready to pull balances & transactions';
+  openModal('directBankModal');
+}
+
+function setSfError(msg) {
+  const el = document.getElementById('sfErrorMsg');
+  if (!msg) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false;
+  el.textContent = msg;
+}
+
+async function sfRequest(targetUrl, method, authHeader, proxyUrl) {
+  // Enforce strictly GET (read-only) except for one-time SimpleFIN /claim token exchange
+  if (method !== 'GET' && !(method === 'POST' && targetUrl.includes('/claim/'))) {
+    throw new Error('Blocked non-read-only request. TrackCash only allows GET reads.');
+  }
+  const cleanProxy = (proxyUrl || '').trim().replace(/\/+$/, '');
+  const headers = {};
+  if (authHeader) headers.Authorization = authHeader;
+
+  if (cleanProxy) {
+    headers['X-Target-Url'] = targetUrl;
+    const res = await fetch(cleanProxy, { method, headers });
+    if (!res.ok) throw new Error(`Relay returned HTTP ${res.status}: ${await res.text()}`);
+    return res.text();
+  }
+  const res = await fetch(targetUrl, { method, headers });
+  if (!res.ok) throw new Error(`Bank bridge returned HTTP ${res.status}: ${await res.text()}`);
+  return res.text();
+}
+
+async function claimSimpleFinToken() {
+  setSfError('');
+  const rawToken = document.getElementById('sfSetupToken').value.trim();
+  const proxyUrl = document.getElementById('sfProxyUrl').value.trim();
+  if (!rawToken) return setSfError('Paste your SimpleFIN Setup Token first.');
+
+  let claimUrl = '';
+  try {
+    claimUrl = atob(rawToken);
+    if (!claimUrl.startsWith('https://')) throw new Error('Invalid URL scheme');
+  } catch {
+    return setSfError('That does not look like a valid Base64 SimpleFIN Setup Token.');
+  }
+
+  try {
+    const accessUrl = (await sfRequest(claimUrl, 'POST', null, proxyUrl)).trim();
+    if (!accessUrl.startsWith('https://')) throw new Error('Unexpected response from SimpleFIN.');
+    state.sync.simplefinAccessUrl = accessUrl;
+    state.sync.simplefinProxyUrl = proxyUrl;
+    saveState();
+    document.getElementById('sfSetupToken').value = '';
+    openDirectBankModal();
+    showToast('Read-only bank connection established!');
+  } catch (err) {
+    setSfError(`${err.message} (If your browser blocked CORS, run scripts/simplefin-proxy.ps1 and enter http://127.0.0.1:8788 above.)`);
+  }
+}
+
+async function pullSimpleFinReadOnly() {
+  setSfError('');
+  const rawAccess = state.sync.simplefinAccessUrl;
+  if (!rawAccess) return;
+  const proxyUrl = document.getElementById('sfProxyUrlConnected').value.trim();
+  state.sync.simplefinProxyUrl = proxyUrl;
+  const days = Number(document.getElementById('sfSyncDays').value) || 30;
+  const startUnix = Math.floor((Date.now() - days * 86400000) / 1000);
+
+  let parsed;
+  try {
+    parsed = new URL(rawAccess);
+  } catch {
+    return setSfError('Stored Access URL is invalid. Disconnect and reconnect.');
+  }
+  const authHeader = parsed.username
+    ? `Basic ${btoa(`${decodeURIComponent(parsed.username)}:${decodeURIComponent(parsed.password)}`)}`
+    : null;
+  const cleanBase = `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+  const accountsEndpoint = `${cleanBase}/accounts?start-date=${startUnix}`;
+
+  try {
+    const text = await sfRequest(accountsEndpoint, 'GET', authHeader, proxyUrl);
+    const data = JSON.parse(text);
+    const remoteAccts = Array.isArray(data.accounts) ? data.accounts : [];
+    const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    let txns = [];
+
+    remoteAccts.forEach((ra) => {
+      const bal = Number(ra.balance ?? ra['available-balance'] ?? 0);
+      const inst = ra.org?.name || ra.org?.domain || 'Connected Bank';
+      const extId = `sf_${ra.id}`;
+      const existing = state.accounts.find((a) => a.externalId === extId || a.id === extId);
+      const guessType = /saving|hysa/i.test(ra.name) ? 'savings'
+        : /credit|card/i.test(ra.name) ? 'credit'
+          : /invest|broker|401|ira/i.test(ra.name) ? 'investment' : 'checking';
+
+      if (existing) {
+        existing.balance = bal;
+        existing.lastSynced = todayLabel;
+        existing.status = 'Read-Only Sync';
+      } else {
+        state.accounts.push({
+          id: makeId('acct'),
+          externalId: extId,
+          institution: inst,
+          name: ra.name || 'Account',
+          type: guessType,
+          ownerId: state.profile.mode === 'family' ? 'joint' : (state.profile.members[0]?.id || 'm1'),
+          last4: String(ra.id || '').slice(-4).replace(/[^0-9]/g, ''),
+          balance: bal,
+          apy: 0,
+          status: 'Read-Only Sync',
+          lastSynced: todayLabel,
+          note: 'Synced read-only via SimpleFIN (GET only)',
+        });
+      }
+
+      (ra.transactions || []).forEach((tx) => {
+        const amt = Number(tx.amount) || 0;
+        if (amt === 0) return;
+        const dt = tx.posted ? new Date(tx.posted * 1000) : new Date();
+        txns.push({
+          date: toISODate(dt),
+          desc: tx.description || tx.payee || 'Bank transaction',
+          amount: Math.abs(amt),
+          signed: amt,
+          type: amt > 0 ? 'income' : 'expense',
+          category: amt > 0 ? 'income' : autoCategorizeMerchant(tx.description || tx.payee || ''),
+        });
+      });
+    });
+
+    if (state.syncCashFromAccounts) state.cashOnHand = getAccountTotals(false).liquid;
+    state.sync.simplefinLastPull = new Date().toISOString();
+    saveState();
+    lastSfTransactions = txns;
+
+    document.getElementById('sfLastPullText').textContent = `Last pulled: ${new Date().toLocaleString()}`;
+    document.getElementById('sfSyncResultArea').innerHTML = `
+      <div class="csv-summary-bar">
+        <span>Accounts updated: <strong>${remoteAccts.length}</strong></span>
+        <span>Transactions grabbed: <strong>${txns.length}</strong></span>
+      </div>
+      ${txns.length ? `<button class="btn btn-primary btn-sm" type="button" id="btnLoadSfToCheckin">Load ${txns.length} Transactions into Weekly Check-In</button>` : '<p class="field-hint">Balances updated. No transactions returned for this date range.</p>'}
+    `;
+    const loadBtn = document.getElementById('btnLoadSfToCheckin');
+    if (loadBtn) {
+      loadBtn.addEventListener('click', () => {
+        parsedCsvResult = lastSfTransactions;
+        closeModal('directBankModal');
+        applyCsvToWeeklyCheckin();
+      });
+    }
+    renderAccountsView();
+    updateSidebarMeta();
+    showToast(`Read-only sync complete: ${remoteAccts.length} accounts, ${txns.length} transactions!`);
+  } catch (err) {
+    setSfError(`${err.message} (If CORS blocked the direct browser request, run scripts/simplefin-proxy.ps1 and enter http://127.0.0.1:8788.)`);
+  }
 }
 
 /* ==================== MODALS: DEBT CRUD, KIND PICKER & WIZARD ==================== */
@@ -2144,6 +2476,149 @@ function bindEvents() {
   document.getElementById('btnOpenCsvModalGlobal').addEventListener('click', () => openCsvConnectModal(null));
   document.getElementById('btnCsvFromMethod').addEventListener('click', () => openCsvConnectModal(null));
   document.getElementById('btnImportCsvCheckin').addEventListener('click', () => openCsvConnectModal(null));
+  document.getElementById('btnOpenDirectBank').addEventListener('click', openDirectBankModal);
+  document.getElementById('btnDirectFromMethod').addEventListener('click', openDirectBankModal);
+  document.getElementById('btnSfConnect').addEventListener('click', claimSimpleFinToken);
+  document.getElementById('btnSfSaveAccessDirectly').addEventListener('click', () => {
+    const w = document.getElementById('sfManualAccessWrap');
+    w.hidden = !w.hidden;
+  });
+  document.getElementById('btnSfApplyAccessUrl').addEventListener('click', () => {
+    const u = document.getElementById('sfAccessUrlInput').value.trim();
+    if (!u.startsWith('https://')) return setSfError('Access URL must start with https://');
+    state.sync.simplefinAccessUrl = u;
+    state.sync.simplefinProxyUrl = document.getElementById('sfProxyUrl').value.trim();
+    saveState();
+    document.getElementById('sfAccessUrlInput').value = '';
+    openDirectBankModal();
+    showToast('Read-only Access URL saved locally!');
+  });
+  document.getElementById('btnSfSyncNow').addEventListener('click', pullSimpleFinReadOnly);
+  document.getElementById('btnSfDisconnect').addEventListener('click', () => {
+    if (!confirm('Disconnect SimpleFIN read-only access from this device?')) return;
+    state.sync.simplefinAccessUrl = '';
+    state.sync.simplefinLastPull = null;
+    saveState();
+    openDirectBankModal();
+    showToast('Disconnected read-only bank access.');
+  });
+
+  // Phone & Other PC Sync Hub (E2E Encrypted)
+  document.getElementById('btnOpenSyncSidebar').addEventListener('click', openSyncModal);
+  document.getElementById('btnOpenSyncSettings').addEventListener('click', openSyncModal);
+  document.querySelectorAll('#syncTabBar .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#syncTabBar .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.sync-pane').forEach((p) => { p.hidden = p.id !== `syncPane-${btn.dataset.synctab}`; });
+      setSyncError('');
+    });
+  });
+  document.querySelectorAll('#syncMergeModePicker .kind-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncMergeMode = btn.dataset.merge;
+      document.querySelectorAll('#syncMergeModePicker .kind-opt').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+  document.getElementById('syncDeviceName').addEventListener('change', (e) => {
+    state.sync.deviceName = e.target.value.trim() || 'My Device';
+    saveState();
+  });
+  document.getElementById('btnExportEncryptedSync').addEventListener('click', async () => {
+    setSyncError('');
+    try {
+      const env = await encryptSyncEnvelope(document.getElementById('syncPassphrase').value);
+      state.sync.lastSyncedAt = new Date().toISOString();
+      saveState();
+      downloadFile('trackcash.tcsync', JSON.stringify(env), 'application/json');
+      document.getElementById('syncStatusNote').textContent = `Exported encrypted .tcsync · ${new Date().toLocaleString()}`;
+      showToast('Encrypted .tcsync file exported!');
+    } catch (err) { setSyncError(err.message); }
+  });
+  document.getElementById('importEncryptedSyncInput').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSyncError('');
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const env = JSON.parse(String(reader.result || '{}'));
+        const decrypted = await decryptSyncEnvelope(env, document.getElementById('syncPassphrase').value);
+        applyIncomingSyncState(decrypted, syncMergeMode);
+        document.getElementById('syncStatusNote').textContent = `Synced from "${env.deviceName || 'other device'}" · ${new Date().toLocaleString()}`;
+        navigate(currentView);
+        showToast(`Encrypted sync (${syncMergeMode}) complete!`);
+      } catch (err) { setSyncError(err.message); }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+  document.getElementById('btnGenSyncCode').addEventListener('click', async () => {
+    setSyncError('');
+    try {
+      const env = await encryptSyncEnvelope(document.getElementById('syncPassphrase').value);
+      const code = `TC1:${bytesToBase64(new TextEncoder().encode(JSON.stringify(env)))}`;
+      document.getElementById('syncCodeBox').value = code;
+      showToast('Encrypted sync code generated!');
+    } catch (err) { setSyncError(err.message); }
+  });
+  document.getElementById('btnCopySyncCode').addEventListener('click', async () => {
+    const val = document.getElementById('syncCodeBox').value.trim();
+    if (!val) return setSyncError('Generate a code first.');
+    try { await navigator.clipboard.writeText(val); showToast('Encrypted sync code copied!'); }
+    catch { document.getElementById('syncCodeBox').select(); showToast('Select & copy the highlighted code.'); }
+  });
+  document.getElementById('btnApplySyncCode').addEventListener('click', async () => {
+    setSyncError('');
+    try {
+      const raw = document.getElementById('syncCodeBox').value.trim();
+      if (!raw.startsWith('TC1:')) throw new Error('Code must start with TC1:');
+      const env = JSON.parse(new TextDecoder().decode(base64ToBytes(raw.slice(4))));
+      const decrypted = await decryptSyncEnvelope(env, document.getElementById('syncPassphrase').value);
+      applyIncomingSyncState(decrypted, syncMergeMode);
+      document.getElementById('syncStatusNote').textContent = `Merged code from "${env.deviceName || 'other device'}" · ${new Date().toLocaleString()}`;
+      navigate(currentView);
+      showToast('Encrypted sync code applied!');
+    } catch (err) { setSyncError(err.message); }
+  });
+  document.getElementById('btnPushRemoteSync').addEventListener('click', async () => {
+    setSyncError('');
+    const url = document.getElementById('syncRemoteUrl').value.trim();
+    const auth = document.getElementById('syncRemoteAuth').value.trim();
+    if (!url) return setSyncError('Enter your private WebDAV / HTTPS endpoint URL.');
+    try {
+      const env = await encryptSyncEnvelope(document.getElementById('syncPassphrase').value);
+      state.sync.remoteUrl = url;
+      state.sync.remoteAuth = auth;
+      const headers = { 'Content-Type': 'application/json' };
+      if (auth) headers.Authorization = auth;
+      const res = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(env) });
+      if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
+      state.sync.lastSyncedAt = new Date().toISOString();
+      saveState();
+      document.getElementById('syncStatusNote').textContent = `Pushed encrypted snapshot · ${new Date().toLocaleString()}`;
+      showToast('Encrypted snapshot pushed!');
+    } catch (err) { setSyncError(`Push failed: ${err.message}`); }
+  });
+  document.getElementById('btnPullRemoteSync').addEventListener('click', async () => {
+    setSyncError('');
+    const url = document.getElementById('syncRemoteUrl').value.trim();
+    const auth = document.getElementById('syncRemoteAuth').value.trim();
+    if (!url) return setSyncError('Enter your private WebDAV / HTTPS endpoint URL.');
+    try {
+      const headers = {};
+      if (auth) headers.Authorization = auth;
+      const res = await fetch(url, { method: 'GET', headers });
+      if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
+      const env = await res.json();
+      const decrypted = await decryptSyncEnvelope(env, document.getElementById('syncPassphrase').value);
+      state.sync.remoteUrl = url;
+      state.sync.remoteAuth = auth;
+      applyIncomingSyncState(decrypted, syncMergeMode);
+      document.getElementById('syncStatusNote').textContent = `Pulled & synced · ${new Date().toLocaleString()}`;
+      navigate(currentView);
+      showToast('Pulled & decrypted remote snapshot!');
+    } catch (err) { setSyncError(`Pull failed: ${err.message}`); }
+  });
   document.getElementById('csvFileInput').addEventListener('change', (e) => { if (e.target.files?.[0]) handleCsvUpload(e.target.files[0]); });
   document.getElementById('btnApplyCsvToCheckin').addEventListener('click', applyCsvToWeeklyCheckin);
 

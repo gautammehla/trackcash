@@ -17,9 +17,13 @@ TrackCash is a local-first personal and family finance app with a clean money-gr
 - **Solo & Family Household Profiles**
   - Use **Solo Mode** for personal tracking or **Family / Household Mode** for couples and families (e.g., *You & Wife*, joint accounts + individual accounts).
   - Global `All | Joint | Member` scope filter across Overview, Bank Accounts, Debts, and Bills & Forecast.
-- **Bank Accounts & Private CSV Statement Connect**
+- **Bank Accounts, Direct Read-Only Connect & CSV Import**
   - Track Checking, High-Yield Savings, Physical Cash, Investments, and Credit Cards using masked last 4 digits only—never passwords or routing numbers.
-  - Import downloaded bank `.csv` statements (`Date, Description, Amount` or `Debit/Credit`) locally with automatic merchant categorization straight into Weekly Check-Ins.
+  - **Direct Read-Only Sync (SimpleFIN Bridge):** connect 10,000+ US/Canadian banks via the open read-only **SimpleFIN** protocol (`GET`-only — can pull balances & transactions, **cannot move money or change accounts**). Optional local-only CORS relay script included at `scripts/simplefin-proxy.ps1`.
+  - **Private CSV Statement Import:** drop any bank `.csv` statement (`Date, Description, Amount` or `Debit/Credit`) locally with automatic merchant categorization straight into Weekly Check-Ins.
+- **Phone & Other PC Sync (End-to-End Encrypted)**
+  - Sync seamlessly across phones and other computers using **AES-256-GCM + PBKDF2 (250k iterations)** encryption — zero TrackCash cloud servers.
+  - Supports **Encrypted `.tcsync` File** (works with iCloud Drive, Google Drive, OneDrive, Dropbox, AirDrop), **Copy/Paste Encrypted Sync Code**, or your own **Private WebDAV / HTTPS Endpoint**, with **Smart Merge** or **Replace** modes.
 - **Weekly Check-In & Visual Money Flow**
   - Step-by-step weekly entry for income, essentials, debt payments (auto-sync option), lifestyle spending, and savings—with itemized sub-entries (`+ item`).
   - Interactive pure-SVG **Where Your Money Goes** Sankey diagram, **Weekly Income vs. Outflows** bar/line chart, and **Spending Breakdown** donut chart (zero chart library dependencies).
