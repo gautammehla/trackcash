@@ -1,0 +1,54 @@
+name: Build iOS App Store Package (Capacitor)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Copy TrackCash web files into dist/
+        run: |
+          rm -rf dist && mkdir -p dist
+          cp index.html styles.css data.js charts.js app.js manifest.json sw.js dist/
+          cp -r icons dist/icons
+
+      - name: Install Capacitor & Generate Xcode Project
+        run: |
+          npm install
+          if [ ! -d "ios" ]; then npx cap add ios; fi
+          npx cap sync ios
+
+      - name: Copy 1024x1024 App Store Icon
+        run: |
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          cp icons/icon-1024.png "$ICON_DIR/AppIcon-512@2x.png"
+
+      - name: Build Unsigned iOS Archive (ready for Xcode / TestFlight signing)
+        run: |
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/build/TrackCash.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Upload Xcode Project & Archive Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrackCash-iOS-AppStore-Project
+          path: |
+            ios/App/build/TrackCash.xcarchive

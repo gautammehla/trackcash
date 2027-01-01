@@ -1,0 +1,40 @@
+name: Build Windows EXE (Tauri)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync web assets into dist/
+        shell: pwsh
+        run: ./scripts/sync-web.ps1
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build TrackCash Windows EXE & Installer
+        shell: pwsh
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          cargo tauri build --bundles msi,nsis
+
+      - name: Upload Windows EXE & Installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrackCash-Windows
+          path: |
+            src-tauri/target/release/trackcash.exe
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe

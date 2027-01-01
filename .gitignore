@@ -1,0 +1,30 @@
+# Build outputs
+dist/
+src-tauri/target/
+src-tauri/gen/
+node_modules/
+ios/
+android/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/
+
+# Local secrets & environment
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+*.keystore
+*.jks
+
+# Temporary / personal data backups (never commit real financial exports!)
+*backup*.json
+*statement*.csv
+trackcash-*.csv
+trackcash-*.ics

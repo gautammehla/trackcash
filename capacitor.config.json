@@ -1,0 +1,21 @@
+{
+  "appId": "com.trackcash.private",
+  "appName": "TrackCash",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#0B3D2E",
+    "scheme": "TrackCash"
+  },
+  "android": {
+    "backgroundColor": "#0B3D2E"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#0B3D2E",
+      "showSpinner": false
+    }
+  }
+}

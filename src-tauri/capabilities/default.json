@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal local-only capability for TrackCash (zero external FS or network permissions)",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

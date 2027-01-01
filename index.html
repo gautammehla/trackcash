@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0B3D2E" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TrackCash" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <title>TrackCash — Private Cash, Bank &amp; Debt Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Optional Local Privacy Lock Screen -->
+  <div class="lock-overlay" id="lockOverlay" hidden aria-modal="true" role="dialog" aria-label="TrackCash locked">
+    <div class="lock-card">
+      <div class="brand-mark lock-mark" aria-hidden="true">
+        <svg viewBox="0 0 28 28" fill="none">
+          <rect x="6" y="12" width="16" height="12" rx="3" stroke="currentColor" stroke-width="2"/>
+          <path d="M9.5 12V9a4.5 4.5 0 1 1 9 0v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="14" cy="18" r="1.5" fill="currentColor"/>
+        </svg>
+      </div>
+      <h2>TrackCash is Locked</h2>
+      <p>Your financial data stays privately on this device. Enter your passcode to unlock.</p>
+      <form id="unlockForm" class="lock-form">
+        <input type="password" id="unlockPinInput" class="input lock-input" placeholder="Enter passcode" autocomplete="current-password" required />
+        <button class="btn btn-primary btn-block" type="submit">Unlock Dashboard</button>
+        <p class="lock-error" id="unlockError" hidden>Incorrect passcode. Please try again.</p>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="6" width="24" height="16" rx="4" stroke="currentColor" stroke-width="2"/>
+            <circle cx="14" cy="14" r="3.6" stroke="currentColor" stroke-width="2"/>
+            <path d="M6.5 10.5H8.5M19.5 17.5H21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">TrackCash</span>
+          <span class="brand-sub">Private Money Ledger</span>
+        </div>
+      </div>
+
+      <button class="profile-pill" id="btnOpenProfile" type="button" title="Switch Solo or Family Profile">
+        <div class="profile-avatars" id="sidebarProfileAvatars"></div>
+        <div class="profile-pill-text">
+          <strong id="sidebarProfileName">You &amp; Wife</strong>
+          <span id="sidebarProfileMode">Family · Joint + Personal</span>
+        </div>
+        <span class="profile-pill-caret" aria-hidden="true">&#9662;</span>
+      </button>
+
+      <button class="btn-sidebar-cta" id="btnQuickCheckin" type="button">
+        <svg viewBox="0 0 20 20" fill="none" class="icon-sm"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>Weekly Check-In</span>
+      </button>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="dashboard" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><rect x="2.5" y="2.5" width="6.2" height="6.2" rx="1.6" stroke="currentColor" stroke-width="1.6"/><rect x="11.3" y="2.5" width="6.2" height="6.2" rx="1.6" stroke="currentColor" stroke-width="1.6"/><rect x="2.5" y="11.3" width="6.2" height="6.2" rx="1.6" stroke="currentColor" stroke-width="1.6"/><rect x="11.3" y="11.3" width="6.2" height="6.2" rx="1.6" stroke="currentColor" stroke-width="1.6"/></svg>
+          <span>Overview</span>
+        </button>
+        <button class="nav-item" data-view="accounts" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M2.5 8 10 3l7.5 5H2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4.5 8v6.5M8.2 8v6.5M11.8 8v6.5M15.5 8v6.5M2.5 16.5h15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>Bank Accounts</span>
+          <span class="nav-badge" id="sidebarAccountCount">0</span>
+        </button>
+        <button class="nav-item" data-view="checkin" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4" width="14" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M3 8h14M7 2.5v3M13 2.5v3M7.2 12.2l1.8 1.8 3.8-3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Weekly Check-In</span>
+        </button>
+        <button class="nav-item" data-view="debts" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><rect x="2.5" y="4.5" width="15" height="11" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8.5h15M6 12.5h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>Debts &amp; Payoff</span>
+          <span class="nav-badge" id="sidebarDebtCount">0</span>
+        </button>
+        <button class="nav-item" data-view="plans" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4" width="14" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M3 8h14M7 2.5v3M13 2.5v3M6.8 11.5h3M6.8 14h6.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>Bills &amp; Forecast</span>
+          <span class="nav-badge" id="sidebarSubCount">0</span>
+        </button>
+        <button class="nav-item" data-view="savings" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.8a5.2 5.2 0 0 1 3.3 9.2c-.6.5-1 1.2-1 2v.4H7.7V14c0-.8-.4-1.5-1-2A5.2 5.2 0 0 1 10 2.8Z" stroke="currentColor" stroke-width="1.6"/><path d="M8 17h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>Save &amp; Reduce</span>
+          <span class="nav-badge nav-badge-gold" id="sidebarTipCount">0</span>
+        </button>
+        <button class="nav-item" data-view="history" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6L3.5 7.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 3.8v3.5H7M10 6.8V10l2.4 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Check-In History</span>
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5 4 5v4.5c0 4 2.6 6.7 6 8 3.4-1.3 6-4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 10l1.7 1.7 3.4-3.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Data &amp; Privacy</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="privacy-shield">
+          <svg viewBox="0 0 20 20" fill="none" class="icon-sm"><path d="M10 2.5 4 5v4.5c0 4 2.6 6.7 6 8 3.4-1.3 6-4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.6 10l1.6 1.6 3.2-3.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div>
+            <strong>100% Private</strong>
+            <span>On-device only · No servers</span>
+          </div>
+        </div>
+        <div class="sidebar-mini-card">
+          <div class="mini-label">Check-In Streak</div>
+          <div class="mini-value" id="sidebarStreak">0 weeks</div>
+          <div class="mini-sub" id="sidebarLastCheckin">Log your first week</div>
+        </div>
+        <div class="sidebar-footer-btns">
+          <button class="sidebar-link-btn" id="btnOpenWizardSidebar" type="button">Debt Wizard</button>
+          <button class="sidebar-link-btn" id="btnSidebarLock" type="button" hidden>Lock App</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle navigation">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <div class="topbar-titles">
+            <h1 class="page-title" id="pageTitle">Cash Overview</h1>
+            <p class="page-subtitle" id="pageSubtitle">A clear, private view of your accounts, income, spending, and debts</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="sample-banner" id="sampleBanner" hidden>
+            <span class="sample-dot" aria-hidden="true"></span>
+            <span>Sample data</span>
+            <button class="sample-action" id="btnStartFreshBanner" type="button">Start fresh</button>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btnTopWizard" type="button">Setup Debts</button>
+        </div>
+      </header>
+
+      <!-- Slim Household & Timeframe Toolbar -->
+      <div class="scope-toolbar" id="scopeToolbar">
+        <div class="scope-left">
+          <span class="scope-label" id="ownerFilterLabel">View:</span>
+          <div class="segmented" id="ownerFilterBar" role="group" aria-label="Household view filter" hidden></div>
+        </div>
+        <div class="scope-right">
+          <div class="segmented" id="timeframeControl" role="group" aria-label="Dashboard timeframe">
+            <button class="seg-btn" data-range="latest" type="button">Latest Week</button>
+            <button class="seg-btn active" data-range="4w" type="button">Last 4 Weeks</button>
+            <button class="seg-btn" data-range="all" type="button">All Weeks</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Views Container -->
+      <main class="content">
+        <!-- ================= OVERVIEW DASHBOARD ================= -->
+        <section class="view active" id="view-dashboard" aria-label="Cash overview dashboard">
+          <!-- KPI Strip -->
+          <div class="kpi-grid">
+            <article class="kpi-card kpi-hero">
+              <div class="kpi-top">
+                <span class="kpi-label">Cash on Hand</span>
+                <button class="kpi-icon-btn" id="btnEditCashBalance" type="button" title="View or edit liquid accounts">Accounts</button>
+              </div>
+              <div class="kpi-value" id="kpiCashOnHand">$0</div>
+              <div class="kpi-meta" id="kpiCashMeta">Checking &amp; savings balance</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Total Debt</span>
+                <span class="pill pill-red" id="kpiAprBadge">0% APR</span>
+              </div>
+              <div class="kpi-value" id="kpiTotalDebt">$0</div>
+              <div class="kpi-meta" id="kpiDebtMeta">$0/mo minimum payments</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label" id="kpiNetFlowLabel">Net Cash Flow</span>
+                <span class="pill pill-green" id="kpiNetFlowPill">Positive</span>
+              </div>
+              <div class="kpi-value" id="kpiNetFlow">$0</div>
+              <div class="kpi-meta" id="kpiNetFlowMeta">Income minus all outflows</div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Wealth &amp; Debt Rate</span>
+                <span class="pill pill-gold" id="kpiDebtFreePill">Est. —</span>
+              </div>
+              <div class="kpi-value" id="kpiWealthRate">0%</div>
+              <div class="kpi-meta" id="kpiWealthMeta">Of income to savings &amp; debt</div>
+            </article>
+          </div>
+
+          <!-- Smart Insights Strip -->
+          <div class="insights-strip" id="insightsStrip"></div>
+
+          <!-- Quick Savings Teaser Banner -->
+          <div class="savings-teaser" id="dashboardSavingsTeaser"></div>
+
+          <!-- Primary Visual: Money Flow Sankey -->
+          <div class="card card-flow">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Where Your Money Goes</h2>
+                <p class="card-subtitle" id="flowSubtitle">Proportional cash flow from income into essentials, debt, lifestyle, savings, and leftover cash</p>
+              </div>
+              <div class="flow-totals" id="flowTotals"></div>
+            </div>
+            <div class="chart-wrap chart-sankey" id="sankeyChart"></div>
+            <div class="flow-legend" id="flowLegend"></div>
+          </div>
+
+          <!-- Trend + Category Donut -->
+          <div class="grid-2col-wide">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Weekly Income vs. Outflows</h2>
+                  <p class="card-subtitle">Track inflows, spending + debt, and leftover cash week by week</p>
+                </div>
+                <div class="legend-inline">
+                  <span class="lg-item"><i style="background:#1B7A54"></i>Income</span>
+                  <span class="lg-item"><i style="background:#B84A39"></i>Spend &amp; Debt</span>
+                  <span class="lg-item"><i style="background:#0B3D2E"></i>Savings</span>
+                  <span class="lg-item"><i style="background:#B8860B"></i>Net Line</span>
+                </div>
+              </div>
+              <div class="chart-wrap chart-trend" id="trendChart"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Spending Breakdown</h2>
+                  <p class="card-subtitle">Every dollar spent in selected period</p>
+                </div>
+              </div>
+              <div class="donut-layout">
+                <div class="chart-wrap chart-donut" id="donutChart"></div>
+                <div class="category-bars" id="categoryBars"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Debt Snapshot & Recent Check-ins -->
+          <div class="grid-2col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Active Debt Snapshot</h2>
+                  <p class="card-subtitle" id="debtSnapSubtitle">Sorted by highest APR interest cost (Bank vs Personal 0%)</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" data-goto="debts" type="button">Manage all &rarr;</button>
+              </div>
+              <div id="debtSnapshotList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Recent Weekly Check-Ins</h2>
+                  <p class="card-subtitle">Your latest logged income and spending snapshots</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" data-goto="history" type="button">View history &rarr;</button>
+              </div>
+              <div id="recentCheckinsList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= BANK ACCOUNTS ================= -->
+        <section class="view" id="view-accounts" aria-label="Connected bank accounts">
+          <div class="kpi-grid">
+            <article class="kpi-card kpi-hero">
+              <span class="kpi-label">Liquid Cash Balance</span>
+              <div class="kpi-value" id="acctLiquidTotal">$0</div>
+              <div class="kpi-meta">Checking + Savings + Cash</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Savings / HYSA</span>
+              <div class="kpi-value" id="acctSavingsTotal">$0</div>
+              <div class="kpi-meta" id="acctAvgApy">Avg 0.00% APY earned</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Investments &amp; Brokerage</span>
+              <div class="kpi-value" id="acctInvestTotal">$0</div>
+              <div class="kpi-meta">Long-term non-cash assets</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Accounts Connected</span>
+              <div class="kpi-value" id="acctCountTotal">0</div>
+              <div class="kpi-meta" id="acctSyncMeta">100% private · no passwords stored</div>
+            </article>
+          </div>
+
+          <div class="privacy-callout">
+            <div class="privacy-callout-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5 4 5v4.5c0 4 2.6 6.7 6 8 3.4-1.3 6-4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 10l1.7 1.7 3.4-3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div>
+              <strong>Private Bank Connection — Zero Passwords Required</strong>
+              <p>TrackCash never asks for bank logins, routing numbers, or full account numbers, and sends zero data to external servers. Add any bank account using a nickname + last 4 digits, then click <strong>Connect CSV</strong> to import transactions directly from your bank’s downloaded statement file.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Your Bank &amp; Cash Accounts</h2>
+                <p class="card-subtitle">Sync balances locally via statement CSV or update manually in seconds</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline" id="btnOpenCsvModalGlobal" type="button">Connect CSV Statement</button>
+                <button class="btn btn-primary" id="btnAddAccount" type="button">+ Add Bank Account</button>
+              </div>
+            </div>
+
+            <div class="accounts-grid" id="accountsGrid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Supported Connection Methods</h2>
+                <p class="card-subtitle">How TrackCash protects your privacy while keeping accounts accurate</p>
+              </div>
+            </div>
+            <div class="method-grid">
+              <div class="method-card active-method">
+                <span class="pill pill-green">Active · Recommended</span>
+                <h3>Private CSV Statement Connect</h3>
+                <p>Download a CSV statement from Chase, Bank of America, Wells Fargo, Citi, Capital One, Ally, SoFi, Amex, or any credit union and drop it in. Parsed 100% locally in your browser with automatic merchant categorization.</p>
+                <button class="btn btn-outline btn-sm mt-12" id="btnCsvFromMethod" type="button">Import Bank CSV Now</button>
+              </div>
+              <div class="method-card">
+                <span class="pill pill-neutral">Manual · Instant</span>
+                <h3>Masked Manual Tracking</h3>
+                <p>Store only an account nickname and masked last 4 digits (e.g., <code>•••• 4821</code>). Your liquid accounts automatically sum into your Dashboard Cash on Hand balance.</p>
+                <button class="btn btn-outline btn-sm mt-12" id="btnAddAcctFromMethod" type="button">Add Account</button>
+              </div>
+              <div class="method-card">
+                <span class="pill pill-gold">Privacy Note</span>
+                <h3>Why No Plaid / Cloud Login?</h3>
+                <p>Live third-party OAuth bank aggregators require a remote backend server storing API keys and bank tokens. TrackCash skips cloud servers intentionally so your financial life remains strictly on your computer.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= WEEKLY CHECK-IN ================= -->
+        <section class="view" id="view-checkin" aria-label="Weekly income and spending check-in">
+          <div class="checkin-topbar card">
+            <div class="week-picker">
+              <button class="icon-circle-btn" id="btnPrevWeek" type="button" title="Previous week" aria-label="Previous week">&lsaquo;</button>
+              <div class="week-picker-center">
+                <div class="week-picker-label" id="checkinWeekLabel">Week of —</div>
+                <input type="date" id="checkinDateInput" class="week-date-input" aria-label="Select any date in check-in week" />
+              </div>
+              <button class="icon-circle-btn" id="btnNextWeek" type="button" title="Next week" aria-label="Next week">&rsaquo;</button>
+              <button class="btn btn-outline btn-sm" id="btnJumpCurrentWeek" type="button">This Week</button>
+            </div>
+            <div class="checkin-status-wrap">
+              <span class="pill pill-green" id="checkinSavedStatus">New check-in</span>
+              <button class="btn btn-outline btn-sm" id="btnImportCsvCheckin" type="button">Import Bank CSV</button>
+              <button class="btn btn-ghost btn-sm" id="btnCopyLastWeek" type="button" title="Copy recurring amounts from the most recent saved check-in">Copy Last Week</button>
+            </div>
+          </div>
+
+          <div class="checkin-grid">
+            <div class="checkin-forms">
+              <!-- Step 1: Income -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <span class="step-tag">Step 1</span>
+                    <h2 class="card-title">Weekly Income</h2>
+                    <p class="card-subtitle">Every dollar that came in during this week (take-home pay, side gigs, refunds, etc.)</p>
+                  </div>
+                  <div class="section-total text-green" id="ciIncomeTotal">$0.00</div>
+                </div>
+                <div class="income-rows" id="ciIncomeRows"></div>
+                <div class="quick-add-row">
+                  <button class="btn btn-outline btn-sm" id="btnAddIncomeRow" type="button">+ Add income source</button>
+                  <div class="preset-chips">
+                    <button class="chip" data-income-preset="Primary Paycheck" type="button">+ Paycheck</button>
+                    <button class="chip" data-income-preset="Side Hustle / Freelance" type="button">+ Side Hustle</button>
+                    <button class="chip" data-income-preset="Tips / Bonus" type="button">+ Bonus</button>
+                    <button class="chip" data-income-preset="Refund / Cashback" type="button">+ Refund</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Step 2: Essentials -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <span class="step-tag">Step 2</span>
+                    <h2 class="card-title">Essentials &amp; Fixed Spending</h2>
+                    <p class="card-subtitle">Enter totals directly, or click "+ item" on any category to break it down</p>
+                  </div>
+                  <div class="section-total" id="ciEssentialsTotal">$0.00</div>
+                </div>
+                <div class="cat-entry-list" id="ciEssentialsRows"></div>
+              </div>
+
+              <!-- Step 3: Debt Payments -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <span class="step-tag">Step 3</span>
+                    <h2 class="card-title">Debt Payments Made This Week</h2>
+                    <p class="card-subtitle">Linked to both your Bank (interest-bearing) and Personal (0% no-interest) debts</p>
+                  </div>
+                  <div class="section-total text-red" id="ciDebtTotal">$0.00</div>
+                </div>
+                <div id="ciDebtRows"></div>
+                <label class="checkbox-line" id="ciSyncDebtWrap">
+                  <input type="checkbox" id="ciSyncDebtBalance" checked />
+                  <span>Automatically deduct new/changed payments from my debt balances when saving this check-in</span>
+                </label>
+              </div>
+
+              <!-- Step 4: Lifestyle & Variable -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <span class="step-tag">Step 4</span>
+                    <h2 class="card-title">Lifestyle &amp; Variable Spending</h2>
+                    <p class="card-subtitle">Flexible spending where most cash leaks hide</p>
+                  </div>
+                  <div class="section-total" id="ciLifestyleTotal">$0.00</div>
+                </div>
+                <div class="cat-entry-list" id="ciLifestyleRows"></div>
+              </div>
+
+              <!-- Step 5: Savings & Notes -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <span class="step-tag">Step 5</span>
+                    <h2 class="card-title">Savings &amp; Investing</h2>
+                    <p class="card-subtitle">Transfers to emergency funds, retirement, brokerage, or sinking funds</p>
+                  </div>
+                  <div class="section-total text-green" id="ciSavingsTotal">$0.00</div>
+                </div>
+                <div class="cat-entry-list" id="ciSavingsRows"></div>
+                <div class="field-group mt-16">
+                  <label class="field-label" for="ciNotes">Weekly reflection note (optional)</label>
+                  <textarea id="ciNotes" class="input" rows="2" placeholder="e.g., Paid car insurance early; dining out crept up on Friday..."></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sticky Live Summary Sidebar -->
+            <aside class="checkin-summary-col">
+              <div class="card summary-sticky">
+                <div class="summary-head">
+                  <h3>Live Cash Check</h3>
+                  <span class="pill pill-green" id="ciSummaryBadge">Balanced</span>
+                </div>
+
+                <div class="summary-net-box" id="ciNetBox">
+                  <span class="summary-net-label">Unallocated Cash Left Over</span>
+                  <strong class="summary-net-value" id="ciNetCash">$0.00</strong>
+                  <span class="summary-net-sub" id="ciNetDelta">Income minus all outflows</span>
+                </div>
+
+                <div class="summary-breakdown">
+                  <div class="sum-row"><span>Total Income</span><strong class="text-green" id="sumIncome">$0.00</strong></div>
+                  <div class="sum-row"><span>Essentials</span><strong id="sumEssentials">$0.00</strong></div>
+                  <div class="sum-row"><span>Debt Payments</span><strong class="text-red" id="sumDebt">$0.00</strong></div>
+                  <div class="sum-row"><span>Lifestyle</span><strong id="sumLifestyle">$0.00</strong></div>
+                  <div class="sum-row"><span>Savings &amp; Investing</span><strong class="text-green" id="sumSavings">$0.00</strong></div>
+                  <div class="sum-divider"></div>
+                  <div class="sum-row sum-row-total"><span>Total Outflows</span><strong id="sumOutflows">$0.00</strong></div>
+                  <div class="sum-row"><span>Savings + Debt Rate</span><strong id="sumWealthRate">0%</strong></div>
+                </div>
+
+                <div class="alloc-bar-wrap">
+                  <div class="alloc-bar-label">Income Allocation</div>
+                  <div class="alloc-bar" id="ciAllocBar"></div>
+                  <div class="alloc-legend">
+                    <span><i style="background:#1B7A54"></i>Save</span>
+                    <span><i style="background:#2F6690"></i>Essential</span>
+                    <span><i style="background:#B84A39"></i>Debt</span>
+                    <span><i style="background:#C98A2C"></i>Lifestyle</span>
+                  </div>
+                </div>
+
+                <div class="summary-actions">
+                  <button class="btn btn-primary btn-block" id="btnSaveCheckin" type="button">Save Weekly Check-In</button>
+                  <button class="btn btn-outline btn-block" id="btnClearCheckinForm" type="button">Clear Form</button>
+                </div>
+                <p class="summary-footnote">Saving updates your Cash on Hand automatically by net cash change (income minus spending &amp; debt payments).</p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ================= DEBTS & PAYOFF ================= -->
+        <section class="view" id="view-debts" aria-label="Debt inventory and payoff strategy">
+          <div class="debt-hero-bar">
+            <div class="kpi-grid">
+              <article class="kpi-card kpi-hero">
+                <span class="kpi-label">Total Balance Owed</span>
+                <div class="kpi-value" id="debtTotalBalance">$0</div>
+                <div class="kpi-meta" id="debtActiveCountMeta">0 active accounts</div>
+              </article>
+              <article class="kpi-card">
+                <span class="kpi-label">Bank &amp; Lender Debt</span>
+                <div class="kpi-value" id="debtBankBalance">$0</div>
+                <div class="kpi-meta" id="debtBankMeta">Interest-bearing loans &amp; cards</div>
+              </article>
+              <article class="kpi-card">
+                <span class="kpi-label">Personal / 0% Debt</span>
+                <div class="kpi-value text-green" id="debtPersonalBalance">$0</div>
+                <div class="kpi-meta" id="debtPersonalMeta">Family, friends &amp; 0% promo plans</div>
+              </article>
+              <article class="kpi-card">
+                <span class="kpi-label">Est. Interest &amp; Payoff</span>
+                <div class="kpi-value text-red" id="debtMonthlyInterest">$0/mo</div>
+                <div class="kpi-meta" id="debtFreeDateMeta">Projected debt-free: —</div>
+              </article>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">All Your Debts</h2>
+                <p class="card-subtitle">Separate Bank &amp; Lender debts (with APR) from Personal debts &amp; 0% interest payment plans</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline" id="btnDebtWizard" type="button">Debt Checklist Wizard</button>
+                <button class="btn btn-primary" id="btnAddDebt" type="button">+ Add Debt</button>
+              </div>
+            </div>
+
+            <!-- Debt Origin Kind Tabs -->
+            <div class="debt-kind-bar">
+              <div class="segmented" id="debtKindFilter" role="group" aria-label="Filter by debt type">
+                <button class="seg-btn active" data-kind="all" type="button">All Debts</button>
+                <button class="seg-btn" data-kind="bank" type="button">Bank &amp; Lender</button>
+                <button class="seg-btn" data-kind="personal" type="button">Personal (0% No Interest)</button>
+                <button class="seg-btn" data-kind="promo" type="button">0% Promo Plans</button>
+              </div>
+              <select id="debtSortSelect" class="input input-sm" aria-label="Sort debts">
+                <option value="apr">Sort: Highest APR</option>
+                <option value="balance-desc">Sort: Highest Balance</option>
+                <option value="balance-asc">Sort: Lowest Balance (Snowball)</option>
+                <option value="minimum">Sort: Highest Minimum</option>
+                <option value="due">Sort: Due Day</option>
+              </select>
+            </div>
+
+            <div class="filter-bar">
+              <div class="chip-scroll" id="debtCategoryFilters"></div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table" id="debtsTable">
+                <thead>
+                  <tr>
+                    <th>Account / Category</th>
+                    <th>Type</th>
+                    <th class="num">Balance</th>
+                    <th class="num">APR</th>
+                    <th class="num">Min / Mo</th>
+                    <th class="num">Interest / Mo</th>
+                    <th>Payoff Progress</th>
+                    <th class="actions-col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="debtsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Debt Payoff Strategy Simulator -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Payoff Strategy Simulator</h2>
+                <p class="card-subtitle">Compare Avalanche (eliminates high-APR bank interest first) vs. Snowball (fastest wins)</p>
+              </div>
+              <div class="segmented" id="strategyToggle" role="group" aria-label="Payoff strategy">
+                <button class="seg-btn active" data-strategy="avalanche" type="button">Avalanche (Highest APR)</button>
+                <button class="seg-btn" data-strategy="snowball" type="button">Snowball (Lowest Bal)</button>
+              </div>
+            </div>
+
+            <div class="simulator-grid">
+              <div class="sim-controls">
+                <div class="slider-header">
+                  <label class="field-label" for="extraPaymentRange">Extra Monthly Payment Above Minimums</label>
+                  <div class="slider-val-wrap">
+                    <span>$</span>
+                    <input type="number" id="extraPaymentInput" class="input input-sm num-input" min="0" max="10000" step="25" value="250" />
+                    <span>/mo</span>
+                  </div>
+                </div>
+                <input type="range" id="extraPaymentRange" class="range-slider" min="0" max="2000" step="25" value="250" />
+                <div class="sim-stats" id="simStats"></div>
+                <div class="sim-order">
+                  <h4 class="mini-heading">Recommended Payoff Order</h4>
+                  <ol class="payoff-order-list" id="payoffOrderList"></ol>
+                </div>
+              </div>
+              <div class="sim-chart-panel">
+                <div class="legend-inline mb-8">
+                  <span class="lg-item"><i style="background:#9BA8A1"></i>Minimums Only</span>
+                  <span class="lg-item"><i style="background:#1B7A54"></i>With Your Strategy</span>
+                </div>
+                <div class="chart-wrap chart-payoff" id="payoffChart"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= BILLS, SUBSCRIPTIONS & FORECAST ================= -->
+        <section class="view" id="view-plans" aria-label="Subscriptions, Google Calendar and monthly spending forecast">
+          <div class="kpi-grid">
+            <article class="kpi-card kpi-hero">
+              <span class="kpi-label">Predicted Monthly Spend</span>
+              <div class="kpi-value" id="planPredSpend">$0</div>
+              <div class="kpi-meta" id="planPredSpendMeta">Fixed + Debt + Variable Plan</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Recurring Subs &amp; Bills</span>
+              <div class="kpi-value" id="planFixedTotal">$0/mo</div>
+              <div class="kpi-meta" id="planFixedMeta">Joint vs Personal split</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Planned Debt Payments</span>
+              <div class="kpi-value text-red" id="planDebtTotal">$0/mo</div>
+              <div class="kpi-meta" id="planDebtMeta">Minimums + extra payoff budget</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Predicted Leftover</span>
+              <div class="kpi-value text-green" id="planNetLeftover">$0/mo</div>
+              <div class="kpi-meta" id="planIncomeMeta">Based on expected monthly income</div>
+            </article>
+          </div>
+
+          <!-- 6-Month Forecast Chart + Upcoming 30-Day Calendar -->
+          <div class="grid-2col-wide">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">6-Month Spending &amp; Cash Predictor</h2>
+                  <p class="card-subtitle">Forecasts income vs. fixed bills, debt payments, flexible plan, and projected cash cushion</p>
+                </div>
+                <div class="legend-inline">
+                  <span class="lg-item"><i style="background:#1B7A54"></i>Income</span>
+                  <span class="lg-item"><i style="background:#2F6690"></i>Fixed</span>
+                  <span class="lg-item"><i style="background:#B84A39"></i>Debt</span>
+                  <span class="lg-item"><i style="background:#C98A2C"></i>Variable</span>
+                  <span class="lg-item"><i style="background:#0B3D2E"></i>Est. Cash</span>
+                </div>
+              </div>
+              <div class="chart-wrap chart-trend" id="forecastChart"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Upcoming 30 Days</h2>
+                  <p class="card-subtitle">Next scheduled bills &amp; Google Calendar reminders</p>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnExportIcsTop" type="button">Export .ics</button>
+              </div>
+              <div id="upcomingBillsList"></div>
+            </div>
+          </div>
+
+          <!-- Subscriptions & Recurring Bills Manager -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Subscriptions &amp; Recurring Bills</h2>
+                <p class="card-subtitle">Click <strong>+ GCal</strong> on any row to add a recurring Google Calendar reminder, or export all bills as <code>.ics</code> (with 2-day alerts) to import into Google Calendar</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline" id="btnExportIcs" type="button">Export All to Google Calendar (.ics)</button>
+                <button class="btn btn-primary" id="btnAddSub" type="button">+ Add Subscription / Bill</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="subsTable">
+                <thead>
+                  <tr>
+                    <th>Bill / Subscription</th>
+                    <th>Owner</th>
+                    <th>Frequency</th>
+                    <th class="num">Amount</th>
+                    <th class="num">Monthly Avg</th>
+                    <th>Next Due</th>
+                    <th>Status</th>
+                    <th class="actions-col">Google Cal / Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="subsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Monthly Spending Plan Predictor -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Monthly Spending Plan Targets</h2>
+                <p class="card-subtitle">Adjust expected monthly income, extra debt paydown, and flexible budgets to predict each month</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline btn-sm" id="btnAutoFillPlan" type="button">Fill from Actual Averages</button>
+                <button class="btn btn-primary btn-sm" id="btnSavePlan" type="button">Save Plan</button>
+              </div>
+            </div>
+
+            <div class="plan-top-inputs">
+              <div class="field-group">
+                <label class="field-label" for="planExpectedIncome">Expected Monthly Income ($)</label>
+                <div class="input-prefix-wrap">
+                  <span>$</span>
+                  <input type="number" id="planExpectedIncome" class="input" min="0" step="50" />
+                </div>
+                <span class="field-hint">Combined take-home pay for the active profile.</span>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="planExtraDebt">Extra Monthly Debt Budget ($)</label>
+                <div class="input-prefix-wrap">
+                  <span>$</span>
+                  <input type="number" id="planExtraDebt" class="input" min="0" step="25" />
+                </div>
+                <span class="field-hint">Added on top of all monthly minimums.</span>
+              </div>
+            </div>
+
+            <div class="plan-cats-grid" id="planCategoriesGrid"></div>
+          </div>
+        </section>
+
+        <!-- ================= SAVE & REDUCE COACH ================= -->
+        <section class="view" id="view-savings" aria-label="Money saving suggestions and financial freedom swaps">
+          <div class="kpi-grid">
+            <article class="kpi-card kpi-hero">
+              <span class="kpi-label">Est. Monthly Savings</span>
+              <div class="kpi-value" id="savEstMonthly">$0/mo</div>
+              <div class="kpi-meta" id="savEstYearly">$0/year potential cash freed up</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Annual Interest Drain</span>
+              <div class="kpi-value text-red" id="savInterestDrain">$0/yr</div>
+              <div class="kpi-meta">Paid to interest-bearing bank debts</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">10-Yr Invested Value</span>
+              <div class="kpi-value text-green" id="savTenYrValue">$0</div>
+              <div class="kpi-meta">If monthly savings earn ~8% avg return</div>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Actionable Opportunities</span>
+              <div class="kpi-value" id="savOppCount">0</div>
+              <div class="kpi-meta">Tailored to your numbers</div>
+            </article>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Personalized: Where You Can Save &amp; Reduce Spending</h2>
+                <p class="card-subtitle">Calculated locally from your logged weekly check-ins, bank account APYs, and high-APR debts. Click any Google Search button to explore real replacements (generic query only — your amounts are never sent).</p>
+              </div>
+            </div>
+            <div class="tips-grid" id="personalizedTipsGrid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Google Search Library — Financial Freedom Replacements</h2>
+                <p class="card-subtitle">One-click searches to swap overpriced bills, banks, and habits for lower-cost alternatives</p>
+              </div>
+            </div>
+            <div class="swap-library-grid" id="swapLibraryGrid"></div>
+          </div>
+        </section>
+
+        <!-- ================= HISTORY & REPORTS ================= -->
+        <section class="view" id="view-history" aria-label="Weekly check-in history">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Weekly Check-In History</h2>
+                <p class="card-subtitle">Inspect every logged week, compare cash flow trends, or reopen any week to adjust numbers</p>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline btn-sm" id="btnExportCsvHistory" type="button">Export CSV</button>
+                <button class="btn btn-primary btn-sm" data-goto="checkin" type="button">+ Log New Week</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Week Range</th>
+                    <th class="num">Income</th>
+                    <th class="num">Essentials</th>
+                    <th class="num">Debt Paid</th>
+                    <th class="num">Lifestyle</th>
+                    <th class="num">Saved</th>
+                    <th class="num">Net Cash</th>
+                    <th>Notes</th>
+                    <th class="actions-col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= DATA & PRIVACY ================= -->
+        <section class="view" id="view-settings" aria-label="Data management, backup and privacy">
+          <div class="privacy-callout">
+            <div class="privacy-callout-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5 4 5v4.5c0 4 2.6 6.7 6 8 3.4-1.3 6-4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 10l1.7 1.7 3.4-3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div>
+              <strong>TrackCash Privacy Guarantee</strong>
+              <p>Zero external fonts, zero analytics, zero cloud sync, zero bank passwords. All bank accounts, debts, and weekly check-ins live exclusively in this browser’s local storage. External Google Search swap buttons only open when you click them and never include your personal balances.</p>
+            </div>
+          </div>
+
+          <div class="grid-2col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Privacy Lock &amp; Balances</h2>
+                  <p class="card-subtitle">Protect your dashboard with an on-device passcode (SHA-256 hashed locally)</p>
+                </div>
+              </div>
+
+              <div class="settings-row mb-12">
+                <div>
+                  <strong>App Passcode Lock</strong>
+                  <p id="pinStatusText">No passcode set. Add one to lock balances on this screen.</p>
+                </div>
+                <div class="btn-group">
+                  <button class="btn btn-outline btn-sm" id="btnSetPin" type="button">Set Passcode</button>
+                  <button class="btn btn-danger-outline btn-sm" id="btnRemovePin" type="button" hidden>Remove</button>
+                </div>
+              </div>
+
+              <label class="checkbox-line mb-12">
+                <input type="checkbox" id="settingSyncCashFromAccounts" checked />
+                <span>Automatically calculate Cash on Hand from my liquid Bank Accounts (Checking + Savings + Cash)</span>
+              </label>
+
+              <div class="field-group">
+                <label class="field-label" for="settingCashBalance">Manual Cash on Hand Override ($)</label>
+                <div class="input-prefix-wrap">
+                  <span>$</span>
+                  <input type="number" id="settingCashBalance" class="input" step="0.01" />
+                </div>
+                <span class="field-hint">Used only when auto-sync from Bank Accounts is turned off.</span>
+              </div>
+              <div class="field-group mt-16">
+                <label class="field-label" for="settingEmergencyGoal">Emergency Fund Target ($)</label>
+                <div class="input-prefix-wrap">
+                  <span>$</span>
+                  <input type="number" id="settingEmergencyGoal" class="input" step="100" />
+                </div>
+                <span class="field-hint">Helps track your cash buffer and HYSA recommendations.</span>
+              </div>
+              <button class="btn btn-primary mt-16" id="btnSaveSettings" type="button">Save Preferences</button>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Backup, Export &amp; Reset</h2>
+                  <p class="card-subtitle">Keep your own offline backup copies anytime</p>
+                </div>
+              </div>
+              <div class="settings-action-list">
+                <div class="settings-row">
+                  <div>
+                    <strong>Export Full JSON Backup</strong>
+                    <p>Download all bank accounts, debts, weekly check-ins, and settings.</p>
+                  </div>
+                  <button class="btn btn-outline btn-sm" id="btnExportJson" type="button">Export JSON</button>
+                </div>
+                <div class="settings-row">
+                  <div>
+                    <strong>Import JSON Backup</strong>
+                    <p>Restore previously exported TrackCash or Greenback data.</p>
+                  </div>
+                  <label class="btn btn-outline btn-sm file-label">
+                    Import JSON
+                    <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+                  </label>
+                </div>
+                <div class="settings-row">
+                  <div>
+                    <strong>Export Debts CSV</strong>
+                    <p>Spreadsheet-ready list of Bank, Personal 0%, and Promo debts.</p>
+                  </div>
+                  <button class="btn btn-outline btn-sm" id="btnExportDebtsCsv" type="button">Export CSV</button>
+                </div>
+                <div class="settings-row">
+                  <div>
+                    <strong>Load Realistic Sample Data</strong>
+                    <p>Explore TrackCash with sample bank accounts, debts, and 6 weeks of logs.</p>
+                  </div>
+                  <button class="btn btn-outline btn-sm" id="btnLoadSampleData" type="button">Load Sample</button>
+                </div>
+                <div class="settings-row settings-row-danger">
+                  <div>
+                    <strong>Start Completely Fresh</strong>
+                    <p>Wipe all local sample data so you can enter only your real private numbers.</p>
+                  </div>
+                  <button class="btn btn-danger-outline btn-sm" id="btnClearAllData" type="button">Clear All</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================= MODALS ================= -->
+  <!-- Debt Checklist Intake Wizard Modal -->
+  <div class="modal-overlay" id="wizardModal" role="dialog" aria-modal="true" aria-labelledby="wizardTitle" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="wizardTitle">Complete Debt Intake Checklist</h2>
+          <p class="modal-sub">Check every type of debt—bank/lender loans, personal 0% debts owed to people, and 0% payment plans.</p>
+        </div>
+        <button class="modal-close" data-close-modal="wizardModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="wizardBody">
+        <div id="wizardStep1">
+          <div class="wizard-checklist" id="wizardChecklist"></div>
+        </div>
+        <div id="wizardStep2" hidden>
+          <p class="field-hint mb-12">Choose whether each debt is Bank (interest-bearing), Personal (0% no interest), or 0% Promo Plan.</p>
+          <div id="wizardDetailsList"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="wizard-progress" id="wizardProgressText">Select categories to begin</span>
+        <div class="btn-group">
+          <button class="btn btn-ghost" id="btnWizardBack" type="button" hidden>&larr; Back</button>
+          <button class="btn btn-outline" data-close-modal="wizardModal" type="button">Cancel</button>
+          <button class="btn btn-primary" id="btnWizardNext" type="button">Continue to Amounts &rarr;</button>
+          <button class="btn btn-primary" id="btnWizardSave" type="button" hidden>Save All Selected Debts</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Debt Modal -->
+  <div class="modal-overlay" id="debtModal" role="dialog" aria-modal="true" aria-labelledby="debtModalTitle" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="debtModalTitle">Add Debt Account</h2>
+          <p class="modal-sub">Choose Bank (interest-bearing), Personal (0% no interest), or 0% Promo Plan.</p>
+        </div>
+        <button class="modal-close" data-close-modal="debtModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="debtForm">
+        <div class="modal-body">
+          <input type="hidden" id="debtEditId" />
+          <div class="field-group mb-12">
+            <label class="field-label">Debt Type *</label>
+            <div class="kind-picker" id="debtKindPicker">
+              <button class="kind-opt active" data-kind="bank" type="button">
+                <strong>Bank / Lender</strong>
+                <span>Has interest (APR %)</span>
+              </button>
+              <button class="kind-opt" data-kind="personal" type="button">
+                <strong>Personal (0%)</strong>
+                <span>Family/friend · No interest</span>
+              </button>
+              <button class="kind-opt" data-kind="promo" type="button">
+                <strong>0% Promo Plan</strong>
+                <span>BNPL / Medical · 0% APR</span>
+              </button>
+            </div>
+            <input type="hidden" id="debtKindInput" value="bank" />
+          </div>
+          <div class="form-grid">
+            <div class="field-group col-span-2">
+              <label class="field-label" for="debtName">Account / Person / Lender Name *</label>
+              <input type="text" id="debtName" class="input" required placeholder="e.g., Chase Sapphire, Loan from Mom, Honda Auto Loan" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtCategory">Debt Category *</label>
+              <select id="debtCategory" class="input" required></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtOwner">Who Owes / Pays This?</label>
+              <select id="debtOwner" class="input"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtBalance">Current Balance ($) *</label>
+              <input type="number" id="debtBalance" class="input" required min="0" step="0.01" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtOriginalBalance">Original Balance ($)</label>
+              <input type="number" id="debtOriginalBalance" class="input" min="0" step="0.01" placeholder="Optional" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtApr">Interest Rate (APR %)</label>
+              <input type="number" id="debtApr" class="input" min="0" max="150" step="0.01" value="0" />
+              <span class="field-hint" id="debtAprHint">Annual percentage rate charged by lender.</span>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtMinimum">Minimum / Planned Payment ($/mo)</label>
+              <input type="number" id="debtMinimum" class="input" min="0" step="0.01" value="0" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtDueDay">Due Day of Month (1–31)</label>
+              <input type="number" id="debtDueDay" class="input" min="1" max="31" placeholder="Optional" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="debtNote">Short Note / Terms</label>
+              <input type="text" id="debtNote" class="input" placeholder="e.g., Pay back when bonus hits" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" data-close-modal="debtModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Debt</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Bank Account Modal -->
+  <div class="modal-overlay" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="accountModalTitle">Add Bank Account</h2>
+          <p class="modal-sub">Only masked info stored locally — never enter passwords or routing numbers.</p>
+        </div>
+        <button class="modal-close" data-close-modal="accountModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="accountForm">
+        <div class="modal-body">
+          <input type="hidden" id="acctEditId" />
+          <div class="form-grid">
+            <div class="field-group col-span-2">
+              <label class="field-label" for="acctInstitution">Bank / Institution Name *</label>
+              <input type="text" id="acctInstitution" class="input" required placeholder="e.g., Chase, Ally Bank, SoFi, Local Credit Union, Cash" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="acctNickname">Account Nickname *</label>
+              <input type="text" id="acctNickname" class="input" required placeholder="e.g., Everyday Checking" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="acctType">Account Type *</label>
+              <select id="acctType" class="input" required>
+                <option value="checking">Checking Account</option>
+                <option value="savings">High-Yield / Savings</option>
+                <option value="cash">Physical Cash / Wallet</option>
+                <option value="investment">Brokerage / Investment</option>
+                <option value="credit">Credit Card (Tracking)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="acctLast4">Last 4 Digits (Optional)</label>
+              <input type="text" id="acctLast4" class="input" maxlength="4" pattern="[0-9]*" placeholder="4821" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="acctBalance">Current Balance ($) *</label>
+              <input type="number" id="acctBalance" class="input" required step="0.01" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="acctApy">APY / Interest Earned (%)</label>
+              <input type="number" id="acctApy" class="input" min="0" max="50" step="0.01" value="0" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="acctOwner">Account Ownership</label>
+              <select id="acctOwner" class="input"></select>
+            </div>
+            <div class="field-group col-span-2">
+              <label class="field-label" for="acctNote">Short Note</label>
+              <input type="text" id="acctNote" class="input" placeholder="e.g., Direct deposit lands here" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" data-close-modal="accountModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Connect / Import Bank Statement CSV Modal -->
+  <div class="modal-overlay" id="csvConnectModal" role="dialog" aria-modal="true" aria-labelledby="csvModalTitle" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h2 id="csvModalTitle">Connect Bank Statement (Private CSV)</h2>
+          <p class="modal-sub">Parsed 100% locally inside your browser — nothing leaves your device.</p>
+        </div>
+        <button class="modal-close" data-close-modal="csvConnectModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid mb-12">
+          <div class="field-group">
+            <label class="field-label" for="csvTargetAccount">Link to Bank Account</label>
+            <select id="csvTargetAccount" class="input"></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="csvFileInput">Upload Bank CSV Statement</label>
+            <input type="file" id="csvFileInput" class="input" accept=".csv,text/csv" />
+          </div>
+        </div>
+        <p class="field-hint mb-12">Supports common columns: <code>Date, Description, Amount</code> or <code>Date, Description, Debit, Credit</code>. Negative amounts count as spending; positive amounts count as income.</p>
+        <div id="csvPreviewArea">
+          <div class="empty-state">
+            <strong>Choose a CSV file to preview</strong>
+            <p>We’ll automatically categorize merchants (Groceries, Dining, Gas, Subscriptions, Paychecks) so you can load them straight into your Weekly Check-In.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="wizard-progress" id="csvPreviewMeta">No file loaded</span>
+        <div class="btn-group">
+          <button class="btn btn-outline" data-close-modal="csvConnectModal" type="button">Cancel</button>
+          <button class="btn btn-primary" id="btnApplyCsvToCheckin" type="button" disabled>Load into Weekly Check-In</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Record Payment Modal -->
+  <div class="modal-overlay" id="paymentModal" role="dialog" aria-modal="true" aria-labelledby="paymentModalTitle" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="paymentModalTitle">Record Debt Payment</h2>
+          <p class="modal-sub" id="paymentModalSub">Reduce account balance</p>
+        </div>
+        <button class="modal-close" data-close-modal="paymentModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="paymentForm">
+        <div class="modal-body">
+          <input type="hidden" id="paymentDebtId" />
+          <div class="field-group">
+            <label class="field-label" for="paymentAmount">Payment Amount ($) *</label>
+            <input type="number" id="paymentAmount" class="input" required min="0.01" step="0.01" />
+          </div>
+          <label class="checkbox-line mt-12">
+            <input type="checkbox" id="paymentDeductCash" checked />
+            <span>Also deduct from Cash on Hand / primary checking</span>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" data-close-modal="paymentModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Apply Payment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Passcode Lock Setup Modal -->
+  <div class="modal-overlay" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="pinModalTitle">Set Local Privacy Passcode</h2>
+          <p class="modal-sub">Stored only as a SHA-256 hash in this browser.</p>
+        </div>
+        <button class="modal-close" data-close-modal="pinModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="pinForm">
+        <div class="modal-body">
+          <div class="field-group">
+            <label class="field-label" for="newPinInput">New Passcode (4+ characters)</label>
+            <input type="password" id="newPinInput" class="input" required minlength="4" placeholder="••••" autocomplete="new-password" />
+          </div>
+          <div class="field-group mt-12">
+            <label class="field-label" for="confirmPinInput">Confirm Passcode</label>
+            <input type="password" id="confirmPinInput" class="input" required minlength="4" placeholder="••••" autocomplete="new-password" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" data-close-modal="pinModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Enable Lock</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Profile & Household Modal (Solo or Family / Joint + Personal) -->
+  <div class="modal-overlay" id="profileModal" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="profileModalTitle">Profile &amp; Household Setup</h2>
+          <p class="modal-sub">Track cash solo, or as a family with Joint and Personal accounts &amp; bills.</p>
+        </div>
+        <button class="modal-close" data-close-modal="profileModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="profileForm">
+        <div class="modal-body">
+          <div class="field-group mb-12">
+            <label class="field-label">Profile Mode</label>
+            <div class="kind-picker kind-picker-2" id="profileModePicker">
+              <button class="kind-opt" data-mode="solo" type="button">
+                <strong>Solo Profile</strong>
+                <span>One person · personal finances</span>
+              </button>
+              <button class="kind-opt active" data-mode="family" type="button">
+                <strong>Family / Household</strong>
+                <span>Joint + each person’s accounts</span>
+              </button>
+            </div>
+            <input type="hidden" id="profileModeInput" value="family" />
+          </div>
+
+          <div class="field-group mb-12">
+            <label class="field-label" for="profileHouseholdName">Profile / Household Name</label>
+            <input type="text" id="profileHouseholdName" class="input" required placeholder="e.g., You &amp; Wife, Smith Family, Alex" />
+          </div>
+
+          <div id="familyMembersSection">
+            <div class="field-group">
+              <label class="field-label">Household Members</label>
+              <p class="field-hint mb-8">Accounts, debts, and subscriptions can be tagged as <strong>Joint</strong> or assigned to any member below.</p>
+              <div id="profileMembersList" class="members-editor-list"></div>
+              <button class="btn btn-outline btn-sm mt-12" id="btnAddHouseholdMember" type="button">+ Add Family Member</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" data-close-modal="profileModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Subscription or Recurring Bill Modal -->
+  <div class="modal-overlay" id="subModal" role="dialog" aria-modal="true" aria-labelledby="subModalTitle" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="subModalTitle">Add Subscription / Recurring Bill</h2>
+          <p class="modal-sub">Feeds your monthly spending predictor and Google Calendar reminders.</p>
+        </div>
+        <button class="modal-close" data-close-modal="subModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="subForm">
+        <div class="modal-body">
+          <input type="hidden" id="subEditId" />
+          <div class="form-grid">
+            <div class="field-group col-span-2">
+              <label class="field-label" for="subName">Subscription / Bill Name *</label>
+              <input type="text" id="subName" class="input" required placeholder="e.g., Netflix, Rent, Auto Insurance, Spotify Duo" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="subCategory">Category *</label>
+              <select id="subCategory" class="input" required></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="subOwner">Owner / Paid By</label>
+              <select id="subOwner" class="input"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="subAmount">Amount ($) *</label>
+              <input type="number" id="subAmount" class="input" required min="0.01" step="0.01" placeholder="15.99" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="subFrequency">Billing Frequency *</label>
+              <select id="subFrequency" class="input" required>
+                <option value="monthly">Monthly</option>
+                <option value="weekly">Weekly</option>
+                <option value="biweekly">Bi-weekly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="subNextDate">Next Due Date *</label>
+              <input type="date" id="subNextDate" class="input" required />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="subAccount">Paid From Account</label>
+              <select id="subAccount" class="input"></select>
+            </div>
+            <div class="field-group col-span-2">
+              <label class="field-label" for="subNote">Note (Optional)</label>
+              <input type="text" id="subNote" class="input" placeholder="e.g., Annual renewal reminder, cancel if unused" />
+            </div>
+            <div class="col-span-2">
+              <label class="checkbox-line">
+                <input type="checkbox" id="subActive" checked />
+                <span>Active (include in monthly forecast and .ics calendar export)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" data-close-modal="subModal" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Bill</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Shared Tooltip & Toast -->
+  <div class="chart-tooltip" id="chartTooltip" hidden></div>
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
