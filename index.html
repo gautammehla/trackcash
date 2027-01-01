@@ -341,13 +341,13 @@
             </div>
             <div class="method-grid">
               <div class="method-card active-method">
-                <span class="pill pill-green">Direct · Read-Only (GET)</span>
-                <h3>SimpleFIN Read-Only Bridge</h3>
-                <p>Connect 10,000+ US/Canadian banks directly using a read-only SimpleFIN setup token. TrackCash issues <strong>GET-only</strong> requests—it can grab balances and transactions, and <strong>can never move money or modify accounts</strong>.</p>
-                <button class="btn btn-primary btn-sm mt-12" id="btnDirectFromMethod" type="button">Connect Bank Directly</button>
+                <span class="pill pill-green">$0 Free · Google Drive + Gmail</span>
+                <h3>Personal Google Drive Server</h3>
+                <p>Use your own free Google account to auto-grab <strong>bank accounts, credit card balances, due dates, minimum payments, and transactions</strong> from bank alert emails—strictly view-only, $0 forever.</p>
+                <button class="btn btn-primary btn-sm mt-12" id="btnDirectFromMethod" type="button">Connect Google Drive ($0)</button>
               </div>
               <div class="method-card">
-                <span class="pill pill-blue">Free · Offline</span>
+                <span class="pill pill-blue">$0 Free · Offline</span>
                 <h3>Private CSV Statement Import</h3>
                 <p>Download a CSV statement from any bank or credit union and drop it in. Parsed 100% locally in your browser with automatic merchant categorization straight into Weekly Check-Ins.</p>
                 <button class="btn btn-outline btn-sm mt-12" id="btnCsvFromMethod" type="button">Import Bank CSV Now</button>
@@ -1418,85 +1418,126 @@
     </div>
   </div>
 
-  <!-- Direct Read-Only Bank Connection Modal (Simple, Plain-English) -->
+  <!-- Direct Read-Only Bank Connection Modal ($0 Google Drive + Gmail Default) -->
   <div class="modal-overlay" id="directBankModal" role="dialog" aria-modal="true" aria-labelledby="directBankTitle" hidden>
     <div class="modal modal-lg">
       <div class="modal-header">
         <div>
-          <h2 id="directBankTitle">Connect Your Bank (View-Only)</h2>
-          <p class="modal-sub">Automatically grab your balances and spending — TrackCash can never move money or change your account.</p>
+          <h2 id="directBankTitle">Connect Your Bank &amp; Cards (View-Only)</h2>
+          <p class="modal-sub">Pull bank balances, credit cards, <strong>due dates, minimum payments</strong>, and spending — 100% free &amp; view-only.</p>
         </div>
         <button class="modal-close" data-close-modal="directBankModal" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="readonly-banner mb-12">
-          <span class="pill pill-green">VIEW-ONLY</span>
-          <span><strong>Safe &amp; private:</strong> You never type your bank password into TrackCash. This link only lets TrackCash look at balances and recent transactions.</span>
+        <div class="segmented mb-12" id="bankConnectTabBar" role="tablist">
+          <button class="seg-btn active" data-bctab="gdrive" type="button">$0 Free — Google Drive &amp; Bank Emails</button>
+          <button class="seg-btn" data-bctab="simplefin" type="button">SimpleFIN (Optional)</button>
         </div>
 
-        <div id="directBankSetupSection">
-          <div class="easy-steps mb-12">
-            <div class="easy-step"><span>1</span>Create a read-only link at <a href="https://beta-bridge.simplefin.org/" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a></div>
-            <div class="easy-step"><span>2</span>Paste your one-time setup code below</div>
-            <div class="easy-step"><span>3</span>Tap <strong>Connect Bank</strong></div>
+        <!-- TAB 1: FREE GOOGLE DRIVE + GMAIL PARSER -->
+        <div id="bcPane-gdrive">
+          <div class="readonly-banner mb-12">
+            <span class="pill pill-green">$0 FOREVER</span>
+            <span><strong>Runs inside your own free Google account:</strong> reads only bank/card alert &amp; statement emails to grab checking/savings balances, credit card balances, due dates, minimum payments, and transactions. Never shares bank passwords.</span>
           </div>
 
-          <div class="field-group mb-12">
-            <label class="field-label" for="sfSetupToken">Paste Your Setup Code Here</label>
-            <textarea id="sfSetupToken" class="input" rows="2" placeholder="Paste the code copied from SimpleFIN..."></textarea>
-          </div>
-
-          <div class="btn-group">
-            <button class="btn btn-primary" id="btnSfConnect" type="button">Connect Bank (View-Only)</button>
-            <button class="btn btn-outline" id="btnSfSaveAccessDirectly" type="button">I already have a link</button>
-          </div>
-          <div id="sfManualAccessWrap" hidden class="field-group mt-12">
-            <label class="field-label" for="sfAccessUrlInput">Paste Your Existing SimpleFIN Link</label>
-            <input type="password" id="sfAccessUrlInput" class="input" placeholder="https://..." autocomplete="off" />
-            <button class="btn btn-primary btn-sm mt-12" id="btnSfApplyAccessUrl" type="button">Save Link on This Device</button>
-          </div>
-
-          <details class="advanced-toggle mt-16">
-            <summary>Troubleshooting &amp; advanced options</summary>
-            <div class="advanced-body">
-              <div class="field-group">
-                <label class="field-label" for="sfProxyUrl">Local Browser Helper Address (Optional)</label>
-                <input type="text" id="sfProxyUrl" class="input input-sm" style="width:100%" placeholder="http://127.0.0.1:8788 (only needed if your browser blocks the connection)" />
-                <span class="field-hint">Leave blank in the Windows desktop app or phone app. On a desktop web browser, run <code>scripts/simplefin-proxy.ps1</code> if you see a connection error.</span>
-              </div>
+          <div class="form-grid mb-12">
+            <div class="field-group">
+              <label class="field-label" for="gdBankUrl">Your Google Drive Script URL</label>
+              <input type="url" id="gdBankUrl" class="input input-sm" style="width:100%" placeholder="https://script.google.com/macros/s/.../exec" />
             </div>
-          </details>
-        </div>
+            <div class="field-group">
+              <label class="field-label" for="gdBankKey">Your Secret Key</label>
+              <input type="password" id="gdBankKey" class="input input-sm" style="width:100%" placeholder="Same SYNC_SECRET in your script" autocomplete="off" />
+            </div>
+          </div>
 
-        <div id="directBankConnectedSection" hidden>
-          <div class="csv-summary-bar" id="sfConnectedSummary">
-            <span>Status: <strong class="text-green">Connected (View-Only)</strong></span>
-            <span id="sfLastPullText">Ready to refresh</span>
-          </div>
-          <div class="field-group mb-12" style="max-width:260px">
-            <label class="field-label" for="sfSyncDays">Grab Transactions From Past</label>
-            <select id="sfSyncDays" class="input">
-              <option value="7">7 days (This week)</option>
-              <option value="14">14 days</option>
-              <option value="30" selected>30 days (Past month)</option>
-              <option value="60">60 days</option>
-            </select>
-          </div>
           <div class="btn-group mb-12">
-            <button class="btn btn-primary" id="btnSfSyncNow" type="button">Refresh Balances &amp; Spending</button>
-            <button class="btn btn-danger-outline" id="btnSfDisconnect" type="button">Disconnect</button>
+            <button class="btn btn-primary" id="btnGdPullBank" type="button">Pull Accounts, Cards, Due Dates &amp; Spending</button>
+            <button class="btn btn-outline btn-sm" id="btnCopyGdriveScript" type="button">Copy Free Setup Script</button>
+            <button class="btn btn-ghost btn-sm" id="btnShowGdriveGuide" type="button">2-Min Setup Guide</button>
           </div>
-          <div id="sfSyncResultArea"></div>
 
-          <details class="advanced-toggle mt-12">
-            <summary>Troubleshooting options</summary>
+          <details class="advanced-toggle mb-12" id="pasteEmailDetails">
+            <summary>No script yet? Paste a bank / card statement email to try it now</summary>
             <div class="advanced-body">
-              <div class="field-group">
-                <label class="field-label" for="sfProxyUrlConnected">Local Browser Helper Address (Optional)</label>
-                <input type="text" id="sfProxyUrlConnected" class="input input-sm" style="width:100%" placeholder="Leave blank for normal use" />
-              </div>
+              <textarea id="pasteEmailInput" class="input" rows="4" placeholder="Example: Your Chase Sapphire card ending in 4821 statement is ready. Current balance: $2,430.50. Minimum payment due: $68.00. Payment due date: Jan 18, 2027."></textarea>
+              <button class="btn btn-primary btn-sm mt-12" id="btnParsePastedEmail" type="button">Extract Balance, Due Date &amp; Minimum</button>
             </div>
           </details>
+
+          <div id="gdBankPreviewArea"></div>
+        </div>
+
+        <!-- TAB 2: OPTIONAL SIMPLEFIN -->
+        <div id="bcPane-simplefin" hidden>
+          <div class="readonly-banner mb-12">
+            <span class="pill pill-green">VIEW-ONLY</span>
+            <span><strong>Safe &amp; private:</strong> Optional paid bridge (~$1.50/mo) for direct bank feeds if you prefer not to use bank email alerts.</span>
+          </div>
+
+          <div id="directBankSetupSection">
+            <div class="easy-steps mb-12">
+              <div class="easy-step"><span>1</span>Create a read-only link at <a href="https://beta-bridge.simplefin.org/" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a></div>
+              <div class="easy-step"><span>2</span>Paste your one-time setup code below</div>
+              <div class="easy-step"><span>3</span>Tap <strong>Connect Bank</strong></div>
+            </div>
+
+            <div class="field-group mb-12">
+              <label class="field-label" for="sfSetupToken">Paste Your Setup Code Here</label>
+              <textarea id="sfSetupToken" class="input" rows="2" placeholder="Paste the code copied from SimpleFIN..."></textarea>
+            </div>
+
+            <div class="btn-group">
+              <button class="btn btn-primary" id="btnSfConnect" type="button">Connect Bank (View-Only)</button>
+              <button class="btn btn-outline" id="btnSfSaveAccessDirectly" type="button">I already have a link</button>
+            </div>
+            <div id="sfManualAccessWrap" hidden class="field-group mt-12">
+              <label class="field-label" for="sfAccessUrlInput">Paste Your Existing SimpleFIN Link</label>
+              <input type="password" id="sfAccessUrlInput" class="input" placeholder="https://..." autocomplete="off" />
+              <button class="btn btn-primary btn-sm mt-12" id="btnSfApplyAccessUrl" type="button">Save Link on This Device</button>
+            </div>
+
+            <details class="advanced-toggle mt-16">
+              <summary>Troubleshooting &amp; advanced options</summary>
+              <div class="advanced-body">
+                <div class="field-group">
+                  <label class="field-label" for="sfProxyUrl">Local Browser Helper Address (Optional)</label>
+                  <input type="text" id="sfProxyUrl" class="input input-sm" style="width:100%" placeholder="http://127.0.0.1:8788" />
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div id="directBankConnectedSection" hidden>
+            <div class="csv-summary-bar" id="sfConnectedSummary">
+              <span>Status: <strong class="text-green">Connected (View-Only)</strong></span>
+              <span id="sfLastPullText">Ready to refresh</span>
+            </div>
+            <div class="field-group mb-12" style="max-width:260px">
+              <label class="field-label" for="sfSyncDays">Grab Transactions From Past</label>
+              <select id="sfSyncDays" class="input">
+                <option value="7">7 days (This week)</option>
+                <option value="14">14 days</option>
+                <option value="30" selected>30 days (Past month)</option>
+                <option value="60">60 days</option>
+              </select>
+            </div>
+            <div class="btn-group mb-12">
+              <button class="btn btn-primary" id="btnSfSyncNow" type="button">Refresh Balances &amp; Spending</button>
+              <button class="btn btn-danger-outline" id="btnSfDisconnect" type="button">Disconnect</button>
+            </div>
+            <div id="sfSyncResultArea"></div>
+            <details class="advanced-toggle mt-12">
+              <summary>Troubleshooting options</summary>
+              <div class="advanced-body">
+                <div class="field-group">
+                  <label class="field-label" for="sfProxyUrlConnected">Local Browser Helper Address (Optional)</label>
+                  <input type="text" id="sfProxyUrlConnected" class="input input-sm" style="width:100%" placeholder="Leave blank for normal use" />
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
 
         <p class="lock-error mt-12" id="sfErrorMsg" hidden></p>
@@ -1504,6 +1545,35 @@
       <div class="modal-footer">
         <span class="wizard-progress">View-only · Cannot move money</span>
         <button class="btn btn-outline" data-close-modal="directBankModal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2-Minute Google Drive Setup Guide Modal -->
+  <div class="modal-overlay" id="gdriveGuideModal" role="dialog" aria-modal="true" aria-labelledby="gdriveGuideTitle" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="gdriveGuideTitle">Free Google Drive Server (2-Min Setup)</h2>
+          <p class="modal-sub">Turns your own free Google account into your private sync &amp; bank-alert server.</p>
+        </div>
+        <button class="modal-close" data-close-modal="gdriveGuideModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <ol class="guide-steps-list">
+          <li><strong>Turn on bank email alerts</strong> (Statement Ready, Payment Due, Minimum Payment, Purchase/Deposit alerts) in each bank/card app.</li>
+          <li>Open <a href="https://script.google.com/" target="_blank" rel="noopener noreferrer">script.google.com</a> and click <strong>New project</strong>.</li>
+          <li>Click <strong>Copy Free Setup Script</strong> below and paste it into <code>Code.gs</code> (replace everything).</li>
+          <li>Change <code>SYNC_SECRET</code> at the top to your own secret phrase (12+ characters).</li>
+          <li>Click <strong>Deploy → New deployment → Web app</strong>:
+            <br>Execute as: <strong>Me</strong> · Who has access: <strong>Anyone</strong> *(protected by your secret key)*.</li>
+          <li>Copy the <strong>Web App URL</strong> (ends in <code>/exec</code>) and paste it + your secret key into TrackCash!</li>
+        </ol>
+        <button class="btn btn-primary btn-block mt-12" id="btnCopyGdriveScriptModal" type="button">Copy Free Google Apps Script</button>
+      </div>
+      <div class="modal-footer">
+        <span class="wizard-progress">$0 forever · Runs in your own Google account</span>
+        <button class="btn btn-outline" data-close-modal="gdriveGuideModal" type="button">Got It</button>
       </div>
     </div>
   </div>
@@ -1538,8 +1608,33 @@
           <span class="field-hint">This password locks your data so nobody else (not even iCloud or Google Drive) can read it.</span>
         </div>
 
-        <!-- Step 2: Two Big Friendly Cards -->
-        <div class="field-label mb-8">Step 2 — Send or Receive Your Data</div>
+        <!-- Step 2: Free Google Drive Server (Recommended $0 Sync) -->
+        <div class="gdrive-sync-card mb-12">
+          <div class="gdrive-sync-head">
+            <div>
+              <span class="pill pill-green">$0 Recommended</span>
+              <strong>Google Drive Personal Server</strong>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnOpenGdriveGuideFromSync" type="button">2-Min Setup Guide</button>
+          </div>
+          <div class="form-grid mt-12">
+            <div class="field-group">
+              <label class="field-label" for="gdSyncUrl">Google Drive Web App URL</label>
+              <input type="url" id="gdSyncUrl" class="input input-sm" style="width:100%" placeholder="https://script.google.com/macros/s/.../exec" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="gdSyncKey">Secret Key</label>
+              <input type="password" id="gdSyncKey" class="input input-sm" style="width:100%" placeholder="Your SYNC_SECRET key" autocomplete="off" />
+            </div>
+          </div>
+          <div class="btn-group mt-12">
+            <button class="btn btn-primary btn-sm" id="btnGdPushSync" type="button">Send to Google Drive &uarr;</button>
+            <button class="btn btn-outline btn-sm" id="btnGdPullSync" type="button">Get From Google Drive &darr;</button>
+          </div>
+        </div>
+
+        <!-- Step 3: Simple File or Share Code Backup -->
+        <div class="field-label mb-8">Or Sync Without Google Drive</div>
         <div class="sync-simple-grid">
           <div class="sync-action-card send">
             <div class="sync-card-badge">On this device</div>

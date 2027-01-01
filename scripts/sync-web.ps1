@@ -27,4 +27,9 @@ if (Test-Path $iconsSrc) {
   Copy-Item -Recurse -Force $iconsSrc (Join-Path $Dist "icons")
 }
 
+$intSrc = Join-Path $Root "integrations"
+if (Test-Path $intSrc) {
+  Copy-Item -Recurse -Force $intSrc (Join-Path $Dist "integrations")
+}
+
 Write-Output "Synced TrackCash web assets into $Dist"

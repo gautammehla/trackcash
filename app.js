@@ -118,6 +118,8 @@ function normalizeState(parsed) {
       lastSyncedAt: parsed.sync?.lastSyncedAt || null,
       remoteUrl: parsed.sync?.remoteUrl || '',
       remoteAuth: parsed.sync?.remoteAuth || '',
+      gdriveUrl: parsed.sync?.gdriveUrl || '',
+      gdriveKey: parsed.sync?.gdriveKey || '',
       simplefinAccessUrl: parsed.sync?.simplefinAccessUrl || '',
       simplefinProxyUrl: parsed.sync?.simplefinProxyUrl || '',
       simplefinLastPull: parsed.sync?.simplefinLastPull || null,
@@ -1641,7 +1643,7 @@ function renderDebtsView() {
       <tr>
         <td class="debt-name-cell">
           <strong>${escapeHtml(d.name)} ${getOwnerPillHtml(d.ownerId)} ${bal <= 0 ? '<span class="pill pill-green">Paid Off</span>' : ''}</strong>
-          <span>${escapeHtml(cat.label)}${d.note ? ` · ${escapeHtml(d.note)}` : ''}</span>
+          <span>${escapeHtml(cat.label)}${d.dueDay ? ` · Due Day ${d.dueDay}` : ''}${d.note ? ` · ${escapeHtml(d.note)}` : ''}</span>
         </td>
         <td><span class="pill ${kind.badge}">${kind.short}</span></td>
         <td class="num"><strong>${fmtMoneyExact(bal)}</strong></td>
@@ -2170,6 +2172,8 @@ function openSyncModal() {
   document.getElementById('syncDeviceName').value = state.sync.deviceName;
   document.getElementById('syncRemoteUrl').value = state.sync.remoteUrl || '';
   document.getElementById('syncRemoteAuth').value = state.sync.remoteAuth || '';
+  document.getElementById('gdSyncUrl').value = state.sync.gdriveUrl || '';
+  document.getElementById('gdSyncKey').value = state.sync.gdriveKey || '';
   document.getElementById('syncErrorMsg').hidden = true;
   document.getElementById('syncCodeDrawer').hidden = true;
   document.getElementById('syncDeviceSummary').textContent = `This device: ${state.sync.deviceName}`;
@@ -2189,6 +2193,8 @@ function setSyncError(msg) {
 /* ==================== DIRECT READ-ONLY BANK CONNECT (SIMPLEFIN) ==================== */
 function openDirectBankModal() {
   document.getElementById('sfErrorMsg').hidden = true;
+  document.getElementById('gdBankUrl').value = state.sync.gdriveUrl || '';
+  document.getElementById('gdBankKey').value = state.sync.gdriveKey || '';
   document.getElementById('sfProxyUrl').value = state.sync.simplefinProxyUrl || '';
   document.getElementById('sfProxyUrlConnected').value = state.sync.simplefinProxyUrl || '';
   const connected = Boolean(state.sync.simplefinAccessUrl);
@@ -2198,6 +2204,228 @@ function openDirectBankModal() {
     ? `Last pulled: ${new Date(state.sync.simplefinLastPull).toLocaleString()}`
     : 'Ready to pull balances & transactions';
   openModal('directBankModal');
+}
+
+/* ==================== GOOGLE DRIVE SERVER + STATEMENT PARSER ==================== */
+let lastGdBankPayload = null;
+
+function parseStatementEmailLocally(rawText) {
+  const combined = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!combined) return { accounts: [], debts: [], transactions: [] };
+
+  const bankPairs = [
+    ['chase', 'Chase'], ['bank of america', 'Bank of America'], ['bofa', 'Bank of America'],
+    ['capital one', 'Capital One'], ['citi', 'Citi'], ['american express', 'American Express'],
+    ['amex', 'American Express'], ['discover', 'Discover'], ['wells fargo', 'Wells Fargo'],
+    ['ally', 'Ally Bank'], ['sofi', 'SoFi'], ['us bank', 'U.S. Bank'],
+    ['navy federal', 'Navy Federal'], ['pnc', 'PNC'], ['td bank', 'TD Bank'],
+    ['fidelity', 'Fidelity'], ['affirm', 'Affirm'], ['klarna', 'Klarna'],
+    ['sallie mae', 'Sallie Mae'], ['nelnet', 'Nelnet'], ['apple card', 'Apple Card'],
+  ];
+  const low = combined.toLowerCase();
+  const bankMatch = bankPairs.find(([k]) => low.includes(k));
+  const bank = bankMatch ? bankMatch[1] : 'Bank';
+  const last4Match = combined.match(/(?:ending\s*(?:in)?|account|card|\*{2,4}|x{2,4})\s*([0-9]{4})\b/i);
+  const last4 = last4Match ? last4Match[1] : '';
+
+  const getAmt = (re) => {
+    const m = combined.match(re);
+    if (!m) return null;
+    const v = Number(m[1].replace(/,/g, ''));
+    return Number.isFinite(v) ? v : null;
+  };
+
+  const bal = getAmt(/(?:new|current|statement|total|outstanding|loan|available)\s*balance[^$]{0,30}\$\s*([0-9,]+\.[0-9]{2}|[0-9,]+)/i);
+  const min = getAmt(/minimum\s*(?:payment|amount)?\s*(?:due)?[^$]{0,30}\$\s*([0-9,]+\.[0-9]{2}|[0-9,]+)/i);
+  const dueM = combined.match(/(?:payment\s*due|due\s*date|due\s*on|pay\s*by)[^A-Za-z0-9]{0,18}((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+[0-9]{1,2}(?:,?\s*[0-9]{4})?|[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?)/i);
+  const dueDate = dueM ? dueM[1].trim() : '';
+  let dueDay = null;
+  if (dueDate) {
+    const slash = dueDate.match(/[0-9]{1,2}\/([0-9]{1,2})/);
+    const word = dueDate.match(/[A-Za-z]+\.?\s+([0-9]{1,2})/);
+    if (slash) dueDay = Math.min(31, Math.max(1, Number(slash[1])));
+    else if (word) dueDay = Math.min(31, Math.max(1, Number(word[1])));
+  }
+
+  const todayISO = toISODate(new Date());
+  const accounts = [];
+  const debts = [];
+  const isCheckingOrSav = /checking|savings|available balance/i.test(combined) && !/minimum\s*payment|credit\s*card|auto\s*loan|student\s*loan/i.test(combined);
+
+  if (isCheckingOrSav && bal !== null) {
+    accounts.push({
+      institution: bank,
+      name: /saving/i.test(combined) ? `${bank} Savings` : `${bank} Checking`,
+      type: /saving/i.test(combined) ? 'savings' : 'checking',
+      last4,
+      balance: bal,
+      updatedAt: todayISO,
+    });
+  } else if (bal !== null || min !== null || dueDate) {
+    const cat = /auto loan|car loan|vehicle/i.test(combined) ? 'auto_loan'
+      : /student loan/i.test(combined) ? 'student_loan'
+        : /mortgage/i.test(combined) ? 'mortgage'
+          : /affirm|klarna|afterpay/i.test(combined) ? 'bnpl'
+            : /medical|dental/i.test(combined) ? 'medical'
+              : /personal loan/i.test(combined) ? 'personal_loan' : 'credit_card';
+    const label = cat === 'auto_loan' ? 'Auto Loan' : cat === 'student_loan' ? 'Student Loan' : cat === 'mortgage' ? 'Mortgage' : cat === 'bnpl' ? 'BNPL Plan' : 'Credit Card';
+    debts.push({
+      institution: bank,
+      name: `${bank} ${label}${last4 ? ` ••${last4}` : ''}`,
+      category: cat,
+      debtKind: /0%\s*(?:apr|promo)|bnpl|affirm|klarna|medical|dental/i.test(combined) ? 'promo' : 'bank',
+      last4,
+      balance: bal || 0,
+      minimum: min || 0,
+      dueDay,
+      dueDate,
+      updatedAt: todayISO,
+    });
+  }
+  return { accounts, debts, transactions: [] };
+}
+
+function renderGdBankPreview(payload) {
+  lastGdBankPayload = payload;
+  const accts = payload.accounts || [];
+  const debts = payload.debts || [];
+  const txns = payload.transactions || [];
+  const totalCount = accts.length + debts.length + txns.length;
+
+  const area = document.getElementById('gdBankPreviewArea');
+  if (!totalCount) {
+    area.innerHTML = `<div class="empty-state"><strong>No bank balances or card statements detected</strong><p>Make sure statement/payment-due email alerts are turned on in your bank app, or try pasting a statement email above.</p></div>`;
+    return;
+  }
+
+  let html = `<div class="csv-summary-bar">
+    <span>Bank Accounts: <strong>${accts.length}</strong></span>
+    <span>Cards &amp; Debts: <strong>${debts.length}</strong></span>
+    <span>Transactions: <strong>${txns.length}</strong></span>
+  </div>`;
+
+  if (accts.length) {
+    html += `<div class="preview-section-title">Bank Accounts Found</div><div class="table-wrap"><table class="data-table" style="min-width:440px"><thead><tr><th>Account</th><th>Type</th><th class="num">Balance</th></tr></thead><tbody>`;
+    html += accts.map((a) => `<tr><td><strong>${escapeHtml(a.name)}</strong> ${a.last4 ? `••${escapeHtml(a.last4)}` : ''}</td><td>${escapeHtml(a.type)}</td><td class="num text-green"><strong>${fmtMoneyExact(a.balance)}</strong></td></tr>`).join('');
+    html += `</tbody></table></div>`;
+  }
+
+  if (debts.length) {
+    html += `<div class="preview-section-title">Credit Cards &amp; Debts (Balance, Minimum &amp; Due Date)</div><div class="table-wrap"><table class="data-table" style="min-width:480px"><thead><tr><th>Account / Debt</th><th class="num">Balance</th><th class="num">Minimum</th><th>Due Date</th></tr></thead><tbody>`;
+    html += debts.map((d) => `<tr><td><strong>${escapeHtml(d.name)}</strong></td><td class="num text-red"><strong>${fmtMoneyExact(d.balance)}</strong></td><td class="num">${fmtMoneyExact(d.minimum)}</td><td>${escapeHtml(d.dueDate || (d.dueDay ? `Day ${d.dueDay}` : '—'))}</td></tr>`).join('');
+    html += `</tbody></table></div>`;
+  }
+
+  if (txns.length) {
+    html += `<div class="preview-section-title">Recent Transactions (${txns.length})</div><div class="table-wrap" style="max-height:170px;overflow:auto"><table class="data-table" style="min-width:440px"><thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead><tbody>`;
+    html += txns.slice(0, 15).map((t) => `<tr><td>${escapeHtml(t.date)}</td><td>${escapeHtml(t.desc)}</td><td class="num ${t.type === 'income' ? 'text-green' : 'text-red'}">${t.type === 'income' ? '+' : '-'}${fmtMoneyExact(t.amount)}</td></tr>`).join('');
+    html += `</tbody></table></div>`;
+  }
+
+  html += `<button class="btn btn-primary mt-12" id="btnApplyGdBankData" type="button">Apply All to TrackCash (${totalCount} items)</button>`;
+  area.innerHTML = html;
+
+  document.getElementById('btnApplyGdBankData').addEventListener('click', applyGdBankPayload);
+}
+
+function applyGdBankPayload() {
+  if (!lastGdBankPayload) return;
+  const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const defaultOwner = state.profile.mode === 'family' ? 'joint' : (state.profile.members[0]?.id || 'm1');
+  let acctsUpdated = 0;
+  let debtsUpdated = 0;
+
+  (lastGdBankPayload.accounts || []).forEach((ra) => {
+    const existing = state.accounts.find((a) =>
+      (ra.last4 && a.last4 === ra.last4 && a.institution.toLowerCase().includes((ra.institution || '').toLowerCase())) ||
+      a.name.toLowerCase() === String(ra.name || '').toLowerCase()
+    );
+    if (existing) {
+      existing.balance = Number(ra.balance) || existing.balance;
+      existing.lastSynced = todayLabel;
+      existing.status = 'Google Drive Sync';
+    } else {
+      state.accounts.push({
+        id: makeId('acct'),
+        institution: ra.institution || 'Bank',
+        name: ra.name || 'Account',
+        type: ra.type || 'checking',
+        ownerId: defaultOwner,
+        last4: ra.last4 || '',
+        balance: Number(ra.balance) || 0,
+        apy: 0,
+        status: 'Google Drive Sync',
+        lastSynced: todayLabel,
+        note: 'Pulled via free Google Drive server',
+      });
+    }
+    acctsUpdated += 1;
+  });
+
+  (lastGdBankPayload.debts || []).forEach((rd) => {
+    const existing = state.debts.find((d) =>
+      (rd.last4 && d.name.includes(rd.last4)) ||
+      d.name.toLowerCase() === String(rd.name || '').toLowerCase()
+    );
+    if (existing) {
+      if (Number(rd.balance) > 0) existing.balance = Number(rd.balance);
+      if (Number(rd.minimum) > 0) existing.minimum = Number(rd.minimum);
+      if (rd.dueDay) existing.dueDay = Number(rd.dueDay);
+    } else {
+      state.debts.push({
+        id: makeId('debt'),
+        debtKind: rd.debtKind || 'bank',
+        ownerId: defaultOwner,
+        name: rd.name || 'Credit Card',
+        category: rd.category || 'credit_card',
+        balance: Number(rd.balance) || 0,
+        originalBalance: Number(rd.balance) || 0,
+        apr: rd.debtKind === 'bank' ? 21.99 : 0,
+        minimum: Number(rd.minimum) || 0,
+        dueDay: rd.dueDay ? Number(rd.dueDay) : null,
+        note: rd.dueDate ? `Next due: ${rd.dueDate}` : 'Pulled via bank statement email',
+      });
+    }
+    debtsUpdated += 1;
+  });
+
+  if (state.syncCashFromAccounts && state.accounts.length > 0) {
+    state.cashOnHand = getAccountTotals(false).liquid;
+  }
+  saveState();
+  updateSidebarMeta();
+
+  const txns = (lastGdBankPayload.transactions || []).map((t) => ({
+    date: t.date,
+    desc: t.desc,
+    amount: Math.abs(Number(t.amount) || 0),
+    signed: t.type === 'income' ? Math.abs(Number(t.amount) || 0) : -Math.abs(Number(t.amount) || 0),
+    type: t.type === 'income' ? 'income' : 'expense',
+    category: t.type === 'income' ? 'income' : autoCategorizeMerchant(t.desc),
+  })).filter((t) => t.amount > 0);
+
+  closeModal('directBankModal');
+  if (txns.length) {
+    parsedCsvResult = txns;
+    applyCsvToWeeklyCheckin();
+  } else if (debtsUpdated > 0) {
+    navigate('debts');
+  } else {
+    navigate('accounts');
+  }
+  showToast(`Imported ${acctsUpdated} account(s), ${debtsUpdated} card/debt(s), and ${txns.length} transaction(s)!`);
+}
+
+async function copyGdriveScriptToClipboard() {
+  try {
+    const res = await fetch('./integrations/google-drive-server.gs');
+    if (!res.ok) throw new Error('Could not read script file');
+    const txt = await res.text();
+    await navigator.clipboard.writeText(txt);
+    showToast('Copied Google Apps Script! Paste it into script.google.com.');
+  } catch {
+    showToast('Open integrations/google-drive-server.gs in your project folder to copy it.');
+  }
 }
 
 function setSfError(msg) {
@@ -2686,6 +2914,93 @@ function bindEvents() {
   document.getElementById('btnImportCsvCheckin').addEventListener('click', () => openCsvConnectModal(null));
   document.getElementById('btnOpenDirectBank').addEventListener('click', openDirectBankModal);
   document.getElementById('btnDirectFromMethod').addEventListener('click', openDirectBankModal);
+
+  // Free Google Drive & Bank Email Tabs / Actions
+  document.querySelectorAll('#bankConnectTabBar .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#bankConnectTabBar .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      document.getElementById('bcPane-gdrive').hidden = btn.dataset.bctab !== 'gdrive';
+      document.getElementById('bcPane-simplefin').hidden = btn.dataset.bctab !== 'simplefin';
+      setSfError('');
+    });
+  });
+  document.getElementById('btnShowGdriveGuide').addEventListener('click', () => openModal('gdriveGuideModal'));
+  document.getElementById('btnOpenGdriveGuideFromSync').addEventListener('click', () => openModal('gdriveGuideModal'));
+  document.getElementById('btnCopyGdriveScript').addEventListener('click', copyGdriveScriptToClipboard);
+  document.getElementById('btnCopyGdriveScriptModal').addEventListener('click', copyGdriveScriptToClipboard);
+  document.getElementById('btnParsePastedEmail').addEventListener('click', () => {
+    setSfError('');
+    const txt = document.getElementById('pasteEmailInput').value.trim();
+    if (!txt) return setSfError('Paste a bank or credit card statement email first.');
+    renderGdBankPreview(parseStatementEmailLocally(txt));
+  });
+  document.getElementById('btnGdPullBank').addEventListener('click', async () => {
+    setSfError('');
+    const url = document.getElementById('gdBankUrl').value.trim();
+    const key = document.getElementById('gdBankKey').value.trim();
+    if (!url || !key) return setSfError('Enter your Google Drive Web App URL and Secret Key first (or expand "Paste a bank statement email" below to try it now).');
+    state.sync.gdriveUrl = url;
+    state.sync.gdriveKey = key;
+    saveState();
+    try {
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}action=pull_bank_data&key=${encodeURIComponent(key)}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Google Drive script returned an error.');
+      renderGdBankPreview(data);
+      showToast('Pulled latest bank accounts, cards, due dates & spending!');
+    } catch (err) {
+      setSfError(`Could not reach Google Drive script: ${err.message}`);
+    }
+  });
+  document.getElementById('btnGdPushSync').addEventListener('click', async () => {
+    setSyncError('');
+    const url = document.getElementById('gdSyncUrl').value.trim();
+    const key = document.getElementById('gdSyncKey').value.trim();
+    const pw = document.getElementById('syncPassphrase').value;
+    if (!url || !key) return setSyncError('Enter your Google Drive Web App URL and Secret Key.');
+    if (!pw || pw.length < 4) { document.getElementById('syncPassphrase').focus(); return setSyncError('First enter a Sync Password in Step 1.'); }
+    try {
+      const env = await encryptSyncEnvelope(pw);
+      state.sync.gdriveUrl = url;
+      state.sync.gdriveKey = key;
+      // Use text/plain to avoid Google Apps Script CORS OPTIONS preflight
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'push_sync', key, envelope: env }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Save failed');
+      state.sync.lastSyncedAt = new Date().toISOString();
+      saveState();
+      updateSidebarMeta();
+      document.getElementById('syncStatusNote').textContent = `Saved privately to Google Drive · ${new Date().toLocaleString()}`;
+      showToast('Saved encrypted snapshot to your Google Drive!');
+    } catch (err) { setSyncError(`Google Drive save failed: ${err.message}`); }
+  });
+  document.getElementById('btnGdPullSync').addEventListener('click', async () => {
+    setSyncError('');
+    const url = document.getElementById('gdSyncUrl').value.trim();
+    const key = document.getElementById('gdSyncKey').value.trim();
+    const pw = document.getElementById('syncPassphrase').value;
+    if (!url || !key) return setSyncError('Enter your Google Drive Web App URL and Secret Key.');
+    if (!pw || pw.length < 4) { document.getElementById('syncPassphrase').focus(); return setSyncError('First enter your Sync Password in Step 1.'); }
+    try {
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}action=pull_sync&key=${encodeURIComponent(key)}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'No sync snapshot found yet.');
+      const decrypted = await decryptSyncEnvelope(data.envelope, pw);
+      state.sync.gdriveUrl = url;
+      state.sync.gdriveKey = key;
+      applyIncomingSyncState(decrypted, syncMergeMode);
+      updateSidebarMeta();
+      document.getElementById('syncStatusNote').textContent = `Synced from Google Drive · ${new Date().toLocaleString()}`;
+      navigate(currentView);
+      showToast('Synced latest data from your Google Drive!');
+    } catch (err) { setSyncError(`Google Drive sync failed: ${err.message}`); }
+  });
   document.getElementById('btnSfConnect').addEventListener('click', claimSimpleFinToken);
   document.getElementById('btnSfSaveAccessDirectly').addEventListener('click', () => {
     const w = document.getElementById('sfManualAccessWrap');
