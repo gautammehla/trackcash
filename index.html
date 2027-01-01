@@ -138,6 +138,7 @@
             <span>Sample data</span>
             <button class="sample-action" id="btnStartFreshBanner" type="button">Start fresh</button>
           </div>
+          <button class="btn btn-outline btn-sm" id="btnOpenFamilyReport" type="button">Family Report</button>
           <button class="btn btn-outline btn-sm" id="btnTopWizard" type="button">Setup Debts</button>
         </div>
       </header>
@@ -202,6 +203,34 @@
 
           <!-- Smart Insights Strip -->
           <div class="insights-strip" id="insightsStrip"></div>
+
+          <!-- Side-by-Side Household Matrix (shown in Family mode) -->
+          <div class="card" id="householdMatrixCard" hidden>
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Household Matrix — Individual &amp; Collective</h2>
+                <p class="card-subtitle">Compare every member alongside Joint accounts and your Total Household. Click any row to filter.</p>
+              </div>
+              <button class="btn btn-outline btn-sm" id="btnMatrixReport" type="button">Print Family Snapshot</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table matrix-table">
+                <thead>
+                  <tr>
+                    <th>Owner</th>
+                    <th class="num">Liquid Cash</th>
+                    <th class="num">Investments</th>
+                    <th class="num">Bank Debt</th>
+                    <th class="num">Personal 0%</th>
+                    <th class="num">Bills / Mo</th>
+                    <th class="num">Mins / Mo</th>
+                    <th class="num">Net Worth</th>
+                  </tr>
+                </thead>
+                <tbody id="householdMatrixBody"></tbody>
+              </table>
+            </div>
+          </div>
 
           <!-- Quick Savings Teaser Banner -->
           <div class="savings-teaser" id="dashboardSavingsTeaser"></div>
@@ -320,7 +349,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Your Bank &amp; Cash Accounts</h2>
-                <p class="card-subtitle">Sync balances locally via statement CSV or update manually in seconds</p>
+                <p class="card-subtitle" id="accountsFreshnessMeta">Sync balances locally or update manually in seconds</p>
               </div>
               <div class="btn-group">
                 <button class="btn btn-outline" id="btnOpenDirectBank" type="button">Direct Read-Only Sync</button>
@@ -328,6 +357,9 @@
                 <button class="btn btn-primary" id="btnAddAccount" type="button">+ Add Bank Account</button>
               </div>
             </div>
+
+            <!-- Per-Account 14-Day Cash Coverage Guard -->
+            <div id="accountCoverageStrip" class="coverage-strip mb-12"></div>
 
             <div class="accounts-grid" id="accountsGrid"></div>
           </div>
@@ -746,8 +778,8 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Upcoming 30 Days</h2>
-                  <p class="card-subtitle">Next scheduled bills &amp; Google Calendar reminders</p>
+                  <h2 class="card-title">Unified 30-Day Due Dates</h2>
+                  <p class="card-subtitle">All bills, subscriptions &amp; credit card / loan minimums in one place</p>
                 </div>
                 <button class="btn btn-outline btn-sm" id="btnExportIcsTop" type="button">Export .ics</button>
               </div>
@@ -1128,6 +1160,10 @@
               <input type="number" id="debtDueDay" class="input" min="1" max="31" placeholder="Optional" />
             </div>
             <div class="field-group">
+              <label class="field-label" for="debtAccount">Paid From Account</label>
+              <select id="debtAccount" class="input"></select>
+            </div>
+            <div class="field-group col-span-2">
               <label class="field-label" for="debtNote">Short Note / Terms</label>
               <input type="text" id="debtNote" class="input" placeholder="e.g., Pay back when bonus hits" />
             </div>
@@ -1820,6 +1856,27 @@
           <button class="btn btn-outline" data-close-modal="welcomeModal" type="button">Skip</button>
           <button class="btn btn-primary" id="btnWelcomeNext" type="button">Next &rarr;</button>
           <button class="btn btn-primary" id="btnWelcomeFinish" type="button" hidden>Finish &amp; Go Home</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1-Page Printable Monthly Family Snapshot Modal -->
+  <div class="modal-overlay" id="familyReportModal" role="dialog" aria-modal="true" aria-labelledby="familyReportTitle" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-header no-print">
+        <div>
+          <h2 id="familyReportTitle">Monthly Family Snapshot</h2>
+          <p class="modal-sub">Clean 1-page read-only summary — print or Save as PDF to share with your household.</p>
+        </div>
+        <button class="modal-close" data-close-modal="familyReportModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="familyReportContent"></div>
+      <div class="modal-footer no-print">
+        <span class="wizard-progress">Private · Generated on this device</span>
+        <div class="btn-group">
+          <button class="btn btn-outline" data-close-modal="familyReportModal" type="button">Close</button>
+          <button class="btn btn-primary" id="btnPrintFamilyReport" type="button">Print / Save PDF</button>
         </div>
       </div>
     </div>

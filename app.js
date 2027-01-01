@@ -743,6 +743,317 @@ function updateSidebarMeta() {
   renderOwnerFilterBar();
 }
 
+/* ==================== HOUSEHOLD CFO HELPERS: FRESHNESS & UNIFIED DUES ==================== */
+function getFreshnessInfo(item) {
+  const iso = item?.lastUpdatedAt || state.updatedAt;
+  if (!iso) return { cls: 'fresh', label: 'Current', days: 0 };
+  const days = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+  if (days <= 7) return { cls: 'fresh', label: days === 0 ? 'Updated today' : `${days}d ago`, days };
+  if (days <= 14) return { cls: 'aging', label: `${days}d ago`, days };
+  return { cls: 'stale', label: `Needs refresh (${days}d)`, days };
+}
+
+function getFreshnessDotHtml(item) {
+  const f = getFreshnessInfo(item);
+  return `<span class="fresh-dot ${f.cls}"><i></i>${escapeHtml(f.label)}</span>`;
+}
+
+function getNextDueFromDay(dueDay) {
+  if (!dueDay || dueDay < 1 || dueDay > 31) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  const daysInThisMonth = new Date(y, m + 1, 0).getDate();
+  let candidate = new Date(y, m, Math.min(dueDay, daysInThisMonth));
+  if (candidate < today) {
+    const daysInNextMonth = new Date(y, m + 2, 0).getDate();
+    candidate = new Date(y, m + 1, Math.min(dueDay, daysInNextMonth));
+  }
+  return toISODate(candidate);
+}
+
+function getUnifiedUpcomingDues(daysAhead = 31, filterByOwner = true) {
+  const today0 = new Date();
+  today0.setHours(0, 0, 0, 0);
+  const items = [];
+
+  const srcSubs = (state.subscriptions || []).filter((b) => b.active !== false);
+  const visSubs = filterByOwner ? srcSubs.filter(matchesOwnerFilter) : srcSubs;
+  visSubs.forEach((b) => {
+    const nextISO = getNextOccurrenceISO(b.nextDate, b.frequency);
+    const diffDays = Math.round((parseISODate(nextISO) - today0) / 86400000);
+    if (diffDays >= 0 && diffDays <= daysAhead) {
+      items.push({
+        kind: 'sub',
+        id: b.id,
+        name: b.name,
+        ownerId: b.ownerId,
+        accountId: b.accountId || null,
+        amount: Number(b.amount) || 0,
+        nextISO,
+        diffDays,
+        freqLabel: (BILL_FREQUENCIES[b.frequency] || BILL_FREQUENCIES.monthly).label,
+        gcalUrl: buildGoogleCalendarUrl(b, getOwnerLabel(b.ownerId)),
+      });
+    }
+  });
+
+  const srcDebts = state.debts.filter((d) => Number(d.balance) > 0 && Number(d.minimum) > 0 && d.dueDay);
+  const visDebts = filterByOwner ? srcDebts.filter(matchesOwnerFilter) : srcDebts;
+  const currentMonthKey = `${today0.getFullYear()}-${pad2(today0.getMonth() + 1)}`;
+  visDebts.forEach((d) => {
+    if (d.lastPaidMonth === currentMonthKey) return; // already marked paid this cycle
+    const nextISO = getNextDueFromDay(Number(d.dueDay));
+    if (!nextISO) return;
+    const diffDays = Math.round((parseISODate(nextISO) - today0) / 86400000);
+    if (diffDays >= 0 && diffDays <= daysAhead) {
+      const kd = getDebtKindInfo(d);
+      items.push({
+        kind: 'debt',
+        id: d.id,
+        name: `${d.name} (Min)`,
+        ownerId: d.ownerId,
+        accountId: d.accountId || null,
+        amount: Math.min(Number(d.balance), Number(d.minimum)),
+        nextISO,
+        diffDays,
+        freqLabel: `${kd.short} · Monthly`,
+        gcalUrl: null,
+      });
+    }
+  });
+
+  return items.sort((a, b) => a.diffDays - b.diffDays);
+}
+
+function markDueItemPaid(kind, id) {
+  const primaryChk = state.accounts.find((a) => a.type === 'checking') || state.accounts.find((a) => (ACCOUNT_TYPES[a.type] || {}).liquid);
+  if (kind === 'sub') {
+    const b = state.subscriptions.find((x) => x.id === id);
+    if (!b) return;
+    const acct = state.accounts.find((a) => a.id === b.accountId) || primaryChk;
+    const amt = Number(b.amount) || 0;
+    if (acct) {
+      acct.balance = Math.round(((Number(acct.balance) || 0) - amt) * 100) / 100;
+      acct.lastUpdatedAt = new Date().toISOString();
+    } else {
+      state.cashOnHand = Math.round(((Number(state.cashOnHand) || 0) - amt) * 100) / 100;
+    }
+    const freq = BILL_FREQUENCIES[b.frequency] || BILL_FREQUENCIES.monthly;
+    const cur = parseISODate(getNextOccurrenceISO(b.nextDate, b.frequency));
+    if (freq.daysStep) cur.setDate(cur.getDate() + freq.daysStep);
+    else cur.setMonth(cur.getMonth() + (freq.monthsStep || 1));
+    b.nextDate = toISODate(cur);
+    if (state.syncCashFromAccounts && state.accounts.length) state.cashOnHand = getAccountTotals(false).liquid;
+    saveState();
+    showToast(`Marked "${b.name}" paid (${fmtMoneyExact(amt)}). Next due: ${formatShortWeek(b.nextDate)}.`);
+  } else if (kind === 'debt') {
+    const d = state.debts.find((x) => x.id === id);
+    if (!d) return;
+    const amt = Math.min(Number(d.balance), Number(d.minimum) || 0);
+    d.balance = Math.max(0, Math.round((Number(d.balance) - amt) * 100) / 100);
+    d.lastUpdatedAt = new Date().toISOString();
+    const today = new Date();
+    d.lastPaidMonth = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}`;
+    const acct = state.accounts.find((a) => a.id === d.accountId) || primaryChk;
+    if (acct) {
+      acct.balance = Math.round(((Number(acct.balance) || 0) - amt) * 100) / 100;
+      acct.lastUpdatedAt = new Date().toISOString();
+    } else {
+      state.cashOnHand = Math.round(((Number(state.cashOnHand) || 0) - amt) * 100) / 100;
+    }
+    if (state.syncCashFromAccounts && state.accounts.length) state.cashOnHand = getAccountTotals(false).liquid;
+    saveState();
+    showToast(`Paid ${fmtMoneyExact(amt)} toward ${d.name}! New bal: ${fmtMoneyExact(d.balance)}.`);
+  }
+  updateSidebarMeta();
+  if (currentView === 'plans') renderPlansView();
+  if (currentView === 'accounts') renderAccountsView();
+  if (currentView === 'debts') renderDebtsView();
+  if (currentView === 'dashboard') renderDashboard();
+}
+
+function renderHouseholdMatrix() {
+  const card = document.getElementById('householdMatrixCard');
+  const tbody = document.getElementById('householdMatrixBody');
+  if (!card || !tbody) return;
+  if (state.profile.mode !== 'family') {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+
+  const groups = [
+    { id: 'joint', label: 'Joint (Shared)', pill: '<span class="owner-pill joint">Joint</span>' },
+    ...state.profile.members.map((m, idx) => ({
+      id: m.id,
+      label: m.name,
+      pill: `<span class="owner-pill ${idx % 2 === 1 ? 'personal-alt' : ''}">${escapeHtml(m.name)}</span>`,
+    })),
+  ];
+
+  const calcRow = (ownerId) => {
+    const match = (x) => ownerId === 'all' || x.ownerId === ownerId;
+    const accts = (state.accounts || []).filter(match);
+    const liquid = accts.filter((a) => (ACCOUNT_TYPES[a.type] || {}).liquid).reduce((s, a) => s + (Number(a.balance) || 0), 0);
+    const invest = accts.filter((a) => a.type === 'investment').reduce((s, a) => s + (Number(a.balance) || 0), 0);
+    const debts = state.debts.filter((d) => Number(d.balance) > 0 && match(d));
+    const bankDebt = debts.filter((d) => getDebtKindInfo(d).id === 'bank').reduce((s, d) => s + Number(d.balance), 0);
+    const personalDebt = debts.filter((d) => getDebtKindInfo(d).id !== 'bank').reduce((s, d) => s + Number(d.balance), 0);
+    const mins = debts.reduce((s, d) => s + (Number(d.minimum) || 0), 0);
+    const bills = (state.subscriptions || []).filter((b) => b.active !== false && match(b)).reduce((s, b) => s + getBillMonthlyAmount(b), 0);
+    const netWorth = liquid + invest - (bankDebt + personalDebt);
+    return { liquid, invest, bankDebt, personalDebt, bills, mins, netWorth };
+  };
+
+  const rowsHtml = groups.map((g) => {
+    const r = calcRow(g.id);
+    return `
+      <tr class="${ownerFilter === g.id ? 'matrix-active-row' : ''}" data-matrix-owner="${escapeHtml(g.id)}">
+        <td>${g.pill}</td>
+        <td class="num text-green"><strong>${fmtMoney(r.liquid)}</strong></td>
+        <td class="num">${fmtMoney(r.invest)}</td>
+        <td class="num ${r.bankDebt > 0 ? 'text-red' : ''}">${fmtMoney(r.bankDebt)}</td>
+        <td class="num">${fmtMoney(r.personalDebt)}</td>
+        <td class="num">${fmtMoney(r.bills)}</td>
+        <td class="num">${fmtMoney(r.mins)}</td>
+        <td class="num ${r.netWorth >= 0 ? 'text-green' : 'text-red'}"><strong>${fmtMoney(r.netWorth)}</strong></td>
+      </tr>`;
+  }).join('');
+
+  const tot = calcRow('all');
+  tbody.innerHTML = rowsHtml + `
+    <tr class="matrix-total-row ${ownerFilter === 'all' ? 'matrix-active-row' : ''}" data-matrix-owner="all">
+      <td>Total Household</td>
+      <td class="num text-green">${fmtMoney(tot.liquid)}</td>
+      <td class="num">${fmtMoney(tot.invest)}</td>
+      <td class="num text-red">${fmtMoney(tot.bankDebt)}</td>
+      <td class="num">${fmtMoney(tot.personalDebt)}</td>
+      <td class="num">${fmtMoney(tot.bills)}</td>
+      <td class="num">${fmtMoney(tot.mins)}</td>
+      <td class="num ${tot.netWorth >= 0 ? 'text-green' : 'text-red'}">${fmtMoney(tot.netWorth)}</td>
+    </tr>`;
+
+  tbody.querySelectorAll('tr').forEach((tr) => {
+    tr.addEventListener('click', () => {
+      ownerFilter = tr.dataset.matrixOwner;
+      renderOwnerFilterBar();
+      renderDashboard();
+    });
+  });
+}
+
+function renderAccountCoverageStrip() {
+  const el = document.getElementById('accountCoverageStrip');
+  if (!el) return;
+  const checkings = (state.accounts || []).filter((a) => a.type === 'checking' && matchesOwnerFilter(a));
+  if (!checkings.length) { el.innerHTML = ''; return; }
+  const dues14 = getUnifiedUpcomingDues(14, false);
+  const primaryId = state.accounts.find((a) => a.type === 'checking')?.id;
+
+  el.innerHTML = checkings.map((acct) => {
+    const linked = dues14.filter((item) => item.accountId === acct.id || (!item.accountId && acct.id === primaryId));
+    const dueTotal = linked.reduce((s, x) => s + x.amount, 0);
+    const buffer = (Number(acct.balance) || 0) - dueTotal;
+    const isShort = buffer < 0;
+    const soonest = linked[0];
+    return `
+      <div class="cov-card ${isShort ? 'short' : ''}">
+        <div>
+          <strong>${escapeHtml(acct.name)} ${getOwnerPillHtml(acct.ownerId)}</strong>
+          <span>${dueTotal > 0 ? `${fmtMoney(dueTotal)} due in next 14 days (${linked.length} item${linked.length === 1 ? '' : 's'})` : 'No bills due in next 14 days'}</span>
+        </div>
+        <div style="text-align:right">
+          <span class="pill ${isShort ? 'pill-red' : 'pill-green'}">${isShort ? `Short ${fmtMoney(Math.abs(buffer))}` : `Covered +${fmtMoney(buffer)}`}</span>
+          ${isShort && soonest ? `<div style="font-size:10.5px;color:var(--red);margin-top:2px">Before ${formatShortWeek(soonest.nextISO)}</div>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function openFamilyReportModal() {
+  const cashAll = getAccountTotals(false);
+  const dmAll = computeDebtMetrics(false);
+  const netWorth = cashAll.liquid + cashAll.investment - dmAll.totalBalance;
+  const dues30 = getUnifiedUpcomingDues(30, false);
+  const duesTotal = dues30.reduce((s, x) => s + x.amount, 0);
+  const agg = aggregateCheckins(getCheckinsForRange('4w'));
+  const savRec = computeSavingsRecommendations();
+  const topTip = savRec.tips[0];
+  const todayStr = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+  const owners = state.profile.mode === 'family'
+    ? [{ id: 'joint', label: 'Joint (Shared)' }, ...state.profile.members.map((m) => ({ id: m.id, label: m.name }))]
+    : [{ id: state.profile.members[0]?.id || 'm1', label: state.profile.householdName }];
+
+  const breakdownRows = owners.map((o) => {
+    const ac = (state.accounts || []).filter((a) => a.ownerId === o.id && (ACCOUNT_TYPES[a.type] || {}).liquid).reduce((s, a) => s + (Number(a.balance) || 0), 0);
+    const db = state.debts.filter((d) => Number(d.balance) > 0 && d.ownerId === o.id).reduce((s, d) => s + Number(d.balance), 0);
+    const bl = (state.subscriptions || []).filter((b) => b.active !== false && b.ownerId === o.id).reduce((s, b) => s + getBillMonthlyAmount(b), 0);
+    return `<tr><td><strong>${escapeHtml(o.label)}</strong></td><td class="num text-green">${fmtMoney(ac)}</td><td class="num text-red">${fmtMoney(db)}</td><td class="num">${fmtMoney(bl)}/mo</td><td class="num"><strong>${fmtMoney(ac - db)}</strong></td></tr>`;
+  }).join('');
+
+  const topDuesHtml = dues30.slice(0, 6).map((d) => `
+    <tr><td>${escapeHtml(d.name)}</td><td>${escapeHtml(getOwnerLabel(d.ownerId))}</td><td>${formatShortWeek(d.nextISO)}</td><td class="num"><strong>${fmtMoneyExact(d.amount)}</strong></td></tr>`).join('');
+
+  document.getElementById('familyReportContent').innerHTML = `
+    <div class="report-sheet">
+      <div class="report-header">
+        <div>
+          <h3>${escapeHtml(state.profile.householdName)} — Monthly Family Snapshot</h3>
+          <span>Generated privately by TrackCash · ${todayStr}</span>
+        </div>
+        <span class="pill pill-green">100% Private</span>
+      </div>
+
+      <div class="report-kpi-row">
+        <div class="report-kpi"><span>Liquid Cash</span><strong class="text-green">${fmtMoney(cashAll.liquid)}</strong></div>
+        <div class="report-kpi"><span>Investments</span><strong>${fmtMoney(cashAll.investment)}</strong></div>
+        <div class="report-kpi"><span>Total Debt</span><strong class="text-red">${fmtMoney(dmAll.totalBalance)}</strong></div>
+        <div class="report-kpi"><span>Net Worth</span><strong class="${netWorth >= 0 ? 'text-green' : 'text-red'}">${fmtMoney(netWorth)}</strong></div>
+      </div>
+
+      <div>
+        <h4 class="report-section-title">Individual &amp; Joint Breakdown</h4>
+        <table class="data-table" style="min-width:100%">
+          <thead><tr><th>Owner</th><th class="num">Cash</th><th class="num">Debt</th><th class="num">Bills / Mo</th><th class="num">Net Cash − Debt</th></tr></thead>
+          <tbody>${breakdownRows}</tbody>
+        </table>
+      </div>
+
+      <div class="grid-2col" style="gap:14px">
+        <div class="report-kpi">
+          <span>Last 4 Weeks Cash Flow</span>
+          <strong class="${agg.leftover >= 0 ? 'text-green' : 'text-red'}">${agg.leftover >= 0 ? '+' : ''}${fmtMoney(agg.leftover)}</strong>
+          <div class="field-hint mt-12">In: ${fmtMoney(agg.income)} · Out: ${fmtMoney(agg.outflows)} · Money Kept: ${agg.wealthRate.toFixed(1)}%</div>
+        </div>
+        <div class="report-kpi">
+          <span>Next 30 Days Dues Total</span>
+          <strong>${fmtMoney(duesTotal)}</strong>
+          <div class="field-hint mt-12">${dues30.length} upcoming bills &amp; debt minimums</div>
+        </div>
+      </div>
+
+      ${topDuesHtml ? `
+      <div>
+        <h4 class="report-section-title">Next Due Dates</h4>
+        <table class="data-table" style="min-width:100%">
+          <thead><tr><th>Item</th><th>Owner</th><th>Due Date</th><th class="num">Amount</th></tr></thead>
+          <tbody>${topDuesHtml}</tbody>
+        </table>
+      </div>` : ''}
+
+      ${topTip ? `
+      <div class="readonly-banner">
+        <span class="pill pill-green">+${fmtMoney(topTip.monthlySave)}/mo</span>
+        <span><strong>Biggest Saving Opportunity:</strong> ${escapeHtml(topTip.title)} — ${escapeHtml(topTip.swap)}</span>
+      </div>` : ''}
+    </div>
+  `;
+  openModal('familyReportModal');
+}
+
 /* ==================== OVERVIEW DASHBOARD ==================== */
 function renderDashboard() {
   const rangeCheckins = getCheckinsForRange(dashboardRange);
@@ -783,6 +1094,7 @@ function renderDashboard() {
   document.getElementById('kpiWealthMeta').textContent = `${fmtMoney(agg.savings + agg.debt)} saved & paid on debt`;
 
   renderInsights(agg, dm, rangeCheckins.length, cash);
+  renderHouseholdMatrix();
 
   // Dashboard Save & Reduce teaser
   const teaser = document.getElementById('dashboardSavingsTeaser');
@@ -978,7 +1290,15 @@ function renderAccountsView() {
   document.getElementById('acctCountTotal').textContent = tot.count;
 
   const csvSyncedCount = visibleAccts.filter((a) => a.lastSynced).length;
-  document.getElementById('acctSyncMeta').textContent = `${csvSyncedCount} CSV synced · ${tot.count - csvSyncedCount} manual · Local only`;
+  const staleCount = visibleAccts.filter((a) => getFreshnessInfo(a).cls === 'stale').length;
+  document.getElementById('acctSyncMeta').textContent = `${csvSyncedCount} synced · ${tot.count - csvSyncedCount} manual · Local only`;
+  const freshMeta = document.getElementById('accountsFreshnessMeta');
+  if (freshMeta) {
+    freshMeta.textContent = staleCount > 0
+      ? `${staleCount} account${staleCount === 1 ? '' : 's'} need a balance refresh (>14 days old)`
+      : 'All visible accounts updated recently · 14-day cash coverage below';
+  }
+  renderAccountCoverageStrip();
 
   const grid = document.getElementById('accountsGrid');
   if (!visibleAccts.length) {
@@ -1001,7 +1321,7 @@ function renderAccountsView() {
         <div class="acct-balance">${fmtMoneyExact(a.balance)}</div>
         <div class="acct-meta">
           <span class="acct-mask">${a.last4 ? `•••• ${escapeHtml(a.last4)}` : 'Unnumbered'}</span>
-          <span>${Number(a.apy) > 0 ? `${Number(a.apy).toFixed(2)}% APY` : escapeHtml(info.label)}</span>
+          ${getFreshnessDotHtml(a)}
         </div>
         ${a.note ? `<div class="field-hint">${escapeHtml(a.note)}</div>` : ''}
         <div class="acct-actions">
@@ -1643,7 +1963,7 @@ function renderDebtsView() {
       <tr>
         <td class="debt-name-cell">
           <strong>${escapeHtml(d.name)} ${getOwnerPillHtml(d.ownerId)} ${bal <= 0 ? '<span class="pill pill-green">Paid Off</span>' : ''}</strong>
-          <span>${escapeHtml(cat.label)}${d.dueDay ? ` · Due Day ${d.dueDay}` : ''}${d.note ? ` · ${escapeHtml(d.note)}` : ''}</span>
+          <span>${escapeHtml(cat.label)}${d.dueDay ? ` · Due Day ${d.dueDay}` : ''}${d.note ? ` · ${escapeHtml(d.note)}` : ''} ${getFreshnessDotHtml(d)}</span>
         </td>
         <td><span class="pill ${kind.badge}">${kind.short}</span></td>
         <td class="num"><strong>${fmtMoneyExact(bal)}</strong></td>
@@ -1734,39 +2054,31 @@ function renderPlansView() {
   });
   renderMonthlyForecastChart(document.getElementById('forecastChart'), forecastMonths);
 
-  // Upcoming 30-Day Billing Timeline
-  const today0 = new Date();
-  today0.setHours(0, 0, 0, 0);
-  const upcoming = activeSubs
-    .map((b) => {
-      const nextISO = getNextOccurrenceISO(b.nextDate, b.frequency);
-      const diffDays = Math.round((parseISODate(nextISO) - today0) / 86400000);
-      return { ...b, nextISO, diffDays };
-    })
-    .filter((b) => b.diffDays >= 0 && b.diffDays <= 31)
-    .sort((a, b) => a.diffDays - b.diffDays);
-
+  // Unified 30-Day Due Dates (Subscriptions + Credit Card / Loan Minimums)
+  const upcoming = getUnifiedUpcomingDues(31, true);
   const upEl = document.getElementById('upcomingBillsList');
   upEl.innerHTML = upcoming.length
     ? `<div class="upcoming-list">${upcoming.map((b) => {
       const dueTxt = b.diffDays === 0 ? 'Due today' : b.diffDays === 1 ? 'Due tomorrow' : `In ${b.diffDays} days`;
       const pillCls = b.diffDays <= 3 ? 'pill-red' : b.diffDays <= 10 ? 'pill-gold' : 'pill-green';
+      const kindBadge = b.kind === 'debt' ? '<span class="pill pill-red">Debt Min</span>' : '';
       return `
         <div class="upcoming-row">
           <div>
-            <strong>${escapeHtml(b.name)} ${getOwnerPillHtml(b.ownerId)}</strong>
-            <span>${formatShortWeek(b.nextISO)} · ${(BILL_FREQUENCIES[b.frequency] || BILL_FREQUENCIES.monthly).label}</span>
+            <strong>${escapeHtml(b.name)} ${getOwnerPillHtml(b.ownerId)} ${kindBadge}</strong>
+            <span>${formatShortWeek(b.nextISO)} · ${escapeHtml(b.freqLabel)}</span>
           </div>
           <div class="upcoming-right">
             <strong class="num">${fmtMoneyExact(b.amount)}</strong>
-            <div style="display:flex;gap:5px;align-items:center">
+            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
               <span class="pill ${pillCls}">${dueTxt}</span>
-              <a class="gcal-btn" href="${buildGoogleCalendarUrl(b, getOwnerLabel(b.ownerId))}" target="_blank" rel="noopener noreferrer" title="Add recurring reminder to Google Calendar">+ GCal</a>
+              <button class="mark-paid-btn" type="button" onclick="markDueItemPaid('${b.kind}','${b.id}')">Mark Paid</button>
+              ${b.gcalUrl ? `<a class="gcal-btn" href="${b.gcalUrl}" target="_blank" rel="noopener noreferrer" title="Add recurring reminder to Google Calendar">+ GCal</a>` : ''}
             </div>
           </div>
         </div>`;
     }).join('')}</div>`
-    : `<div class="empty-state"><strong>No bills due in the next 30 days</strong><p>Add your rent, utilities, and subscriptions to track upcoming due dates.</p></div>`;
+    : `<div class="empty-state"><strong>No bills or debt minimums due in the next 30 days</strong><p>Add subscriptions or set Due Days on your debts to see everything together.</p></div>`;
 
   // Subscriptions Table
   const tbody = document.getElementById('subsTableBody');
@@ -2614,6 +2926,11 @@ function populateDebtCategorySelect() {
 
 function openDebtModal(debtId = null) {
   populateDebtCategorySelect();
+  const debtAcctSel = document.getElementById('debtAccount');
+  if (debtAcctSel) {
+    debtAcctSel.innerHTML = `<option value="">Primary Checking (default)</option>` +
+      state.accounts.filter((a) => (ACCOUNT_TYPES[a.type] || {}).liquid).map((a) => `<option value="${a.id}">${escapeHtml(a.institution)} — ${escapeHtml(a.name)}</option>`).join('');
+  }
   document.getElementById('debtForm').reset();
   if (debtId) {
     const d = state.debts.find((x) => x.id === debtId);
@@ -2627,6 +2944,7 @@ function openDebtModal(debtId = null) {
     document.getElementById('debtOriginalBalance').value = d.originalBalance || '';
     document.getElementById('debtMinimum').value = d.minimum ?? 0;
     document.getElementById('debtDueDay').value = d.dueDay || '';
+    if (debtAcctSel) debtAcctSel.value = d.accountId || '';
     document.getElementById('debtNote').value = d.note || '';
     populateOwnerSelect('debtOwner', d.ownerId);
     setDebtKindUI(kind);
@@ -3031,6 +3349,9 @@ function bindEvents() {
   document.getElementById('btnOpenSyncSettings').addEventListener('click', openSyncModal);
   document.getElementById('btnOpenSettingsSidebar').addEventListener('click', () => navigate('settings'));
   document.getElementById('btnOpenWelcomeGuide').addEventListener('click', openWelcomeModal);
+  document.getElementById('btnOpenFamilyReport').addEventListener('click', openFamilyReportModal);
+  document.getElementById('btnMatrixReport').addEventListener('click', openFamilyReportModal);
+  document.getElementById('btnPrintFamilyReport').addEventListener('click', () => window.print());
 
   // Welcome 60-second setup wizard
   document.querySelectorAll('#welcomeModePicker .kind-opt').forEach((btn) => {
@@ -3241,6 +3562,7 @@ function bindEvents() {
       apy: Number(document.getElementById('acctApy').value) || 0,
       status: existing?.status || 'Manual',
       lastSynced: existing?.lastSynced || null,
+      lastUpdatedAt: new Date().toISOString(),
       note: document.getElementById('acctNote').value.trim(),
     };
     if (editId) {
@@ -3408,6 +3730,8 @@ function bindEvents() {
       apr: debtKind === 'bank' ? (Number(document.getElementById('debtApr').value) || 0) : 0,
       minimum: Number(document.getElementById('debtMinimum').value) || 0,
       dueDay: document.getElementById('debtDueDay').value ? Number(document.getElementById('debtDueDay').value) : null,
+      accountId: document.getElementById('debtAccount')?.value || null,
+      lastUpdatedAt: new Date().toISOString(),
       note: document.getElementById('debtNote').value.trim(),
     };
     if (editId) {
