@@ -1,5 +1,5 @@
 /* TrackCash Offline Service Worker — Network-First with Offline Fallback */
-const CACHE_NAME = 'trackcash-offline-v6';
+const CACHE_NAME = 'trackcash-offline-v7';
 const ASSETS = [
   './',
   './index.html',

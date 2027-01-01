@@ -57,6 +57,9 @@ let parsedCsvResult = null;
 let profileDraftMembers = [];
 let syncMergeMode = 'merge';
 let lastSfTransactions = [];
+let checkinMode = 'quick'; // 'quick' | 'detailed'
+let welcomeStep = 1;
+let welcomeMode = 'family';
 
 const MEMBER_COLORS = ['#1B7A54', '#2F6690', '#A77A12', '#7D638A', '#B84A39', '#2A7B76'];
 
@@ -693,7 +696,9 @@ function navigate(view) {
   if (!VIEW_META[view]) return;
   currentView = view;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
-  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  // Map grouped sub-views to their clean 5-tab sidebar parent
+  const sidebarGroup = view === 'plans' ? 'accounts' : view === 'history' ? 'checkin' : view;
+  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === sidebarGroup));
   document.getElementById('pageTitle').textContent = VIEW_META[view].title;
   document.getElementById('pageSubtitle').textContent = VIEW_META[view].subtitle;
   updateScopeToolbarVisibility();
@@ -713,15 +718,25 @@ function navigate(view) {
 }
 
 function updateSidebarMeta() {
-  document.getElementById('sidebarAccountCount').textContent = (state.accounts || []).length;
+  const acctCnt = (state.accounts || []).length;
+  const subCnt = (state.subscriptions || []).filter((s) => s.active !== false).length;
+  document.getElementById('sidebarAccountCount').textContent = acctCnt;
+  document.getElementById('sidebarSubCount').textContent = subCnt;
+  const moneyCntEl = document.getElementById('sidebarMoneyCount');
+  if (moneyCntEl) moneyCntEl.textContent = acctCnt + subCnt;
   document.getElementById('sidebarDebtCount').textContent = state.debts.filter((d) => Number(d.balance) > 0).length;
-  document.getElementById('sidebarSubCount').textContent = (state.subscriptions || []).filter((s) => s.active !== false).length;
   document.getElementById('sidebarTipCount').textContent = computeSavingsRecommendations().tips.length;
   const { streak, lastLabel } = computeCheckinStreak();
   document.getElementById('sidebarStreak').textContent = `${streak} week${streak === 1 ? '' : 's'}`;
   document.getElementById('sidebarLastCheckin').textContent = lastLabel;
   document.getElementById('sampleBanner').hidden = !state.isSampleData;
   document.getElementById('btnSidebarLock').hidden = !state.privacy?.pinHash;
+  const privMeta = document.getElementById('sidebarPrivateMeta');
+  if (privMeta) {
+    privMeta.textContent = state.sync?.lastSyncedAt
+      ? `Synced ${new Date(state.sync.lastSyncedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+      : 'Saved on this device';
+  }
   updateSidebarProfilePill();
   renderOwnerFilterBar();
 }
@@ -1247,6 +1262,83 @@ function loadCheckinWeek(weekStart) {
   renderCheckinCategoryGroup('lifestyle', 'ciLifestyleRows');
   renderCheckinCategoryGroup('savings', 'ciSavingsRows');
   updateCheckinSummary();
+  setCheckinMode(existing ? 'detailed' : 'quick');
+  syncQuickInputsFromDraft();
+}
+
+function setCheckinMode(mode) {
+  checkinMode = mode === 'detailed' ? 'detailed' : 'quick';
+  document.querySelectorAll('#checkinModeToggle .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cimode === checkinMode);
+  });
+  document.getElementById('checkinQuickPanel').hidden = checkinMode !== 'quick';
+  document.getElementById('checkinDetailedPanel').hidden = checkinMode !== 'detailed';
+  if (checkinMode === 'quick') syncQuickInputsFromDraft();
+}
+
+function getBillsDueInWeek(weekStartISO) {
+  const weekEndISO = addDaysISO(weekStartISO, 6);
+  const dueExact = (state.subscriptions || []).filter((b) => {
+    if (b.active === false) return false;
+    const nextISO = getNextOccurrenceISO(b.nextDate, b.frequency);
+    return nextISO >= weekStartISO && nextISO <= weekEndISO;
+  });
+  if (dueExact.length) {
+    return { total: dueExact.reduce((s, b) => s + (Number(b.amount) || 0), 0), count: dueExact.length, label: `${dueExact.length} bill${dueExact.length === 1 ? '' : 's'} due this week` };
+  }
+  const avgWeekly = (state.subscriptions || []).filter((b) => b.active !== false).reduce((s, b) => s + getBillMonthlyAmount(b), 0) / 4.33;
+  return { total: Math.round(avgWeekly * 100) / 100, count: 0, label: 'weekly share of active bills' };
+}
+
+function syncQuickInputsFromDraft() {
+  const t = computeCheckinTotals(checkinDraft);
+  document.getElementById('qciIncome').value = t.income > 0 ? t.income : '';
+  document.getElementById('qciEssentials').value = t.essentials > 0 ? t.essentials : '';
+  document.getElementById('qciLifestyle').value = t.lifestyle > 0 ? t.lifestyle : '';
+  document.getElementById('qciSaved').value = (t.savings + t.debt) > 0 ? (t.savings + t.debt) : '';
+  const due = getBillsDueInWeek(checkinWeekStart);
+  const hint = document.getElementById('qciBillsHint');
+  const fillBtn = document.getElementById('btnQuickFillBills');
+  if (hint) hint.textContent = due.total > 0 ? `Est. ${fmtMoney(due.total)} (${due.label})` : 'Rent, groceries, utilities, gas';
+  if (fillBtn) {
+    fillBtn.textContent = due.total > 0 ? `Fill Due Bills (${fmtMoney(due.total)})` : 'Fill Due Bills';
+    fillBtn.disabled = due.total <= 0;
+  }
+  updateQuickSummary();
+}
+
+function updateQuickSummary() {
+  const inc = Number(document.getElementById('qciIncome').value) || 0;
+  const ess = Number(document.getElementById('qciEssentials').value) || 0;
+  const life = Number(document.getElementById('qciLifestyle').value) || 0;
+  const sav = Number(document.getElementById('qciSaved').value) || 0;
+  const left = inc - (ess + life + sav);
+  document.getElementById('qciLeftover').textContent = fmtMoneyExact(left);
+  document.getElementById('qciResultBox').classList.toggle('negative', left < 0);
+}
+
+function saveQuickCheckin() {
+  const inc = Number(document.getElementById('qciIncome').value) || 0;
+  const ess = Number(document.getElementById('qciEssentials').value) || 0;
+  const life = Number(document.getElementById('qciLifestyle').value) || 0;
+  const sav = Number(document.getElementById('qciSaved').value) || 0;
+
+  if (inc === 0 && ess === 0 && life === 0 && sav === 0) {
+    return showToast('Enter at least one amount before saving.', true);
+  }
+  checkinDraft = {
+    weekStart: checkinWeekStart,
+    income: inc > 0 ? [{ id: makeId('inc'), source: 'Weekly Income', amount: inc, note: 'Quick Check-In' }] : [],
+    categories: {
+      ...(ess > 0 ? { housing: { amount: ess, items: [] } } : {}),
+      ...(life > 0 ? { dining: { amount: life, items: [] } } : {}),
+      ...(sav > 0 ? { emergency_fund: { amount: sav, items: [] } } : {}),
+    },
+    debtPayments: {},
+    notes: 'Quick 30-second check-in',
+  };
+  document.getElementById('ciNotes').value = 'Quick 30-second check-in';
+  saveCurrentCheckin();
 }
 
 function renderCheckinIncomeRows() {
@@ -2451,8 +2543,108 @@ function exportDebtsCsv() {
   showToast('Exported debts CSV.');
 }
 
+function openWelcomeModal() {
+  welcomeStep = 1;
+  welcomeMode = state.profile?.mode || 'family';
+  document.getElementById('welcomeName1').value = state.profile?.members?.[0]?.name || 'You';
+  document.getElementById('welcomeName2').value = state.profile?.members?.[1]?.name || 'Wife';
+  document.getElementById('welcomeCash').value = '';
+  document.getElementById('welcomeDebt').value = '';
+  document.getElementById('welcomeInc').value = '';
+  document.getElementById('welcomeSpent').value = '';
+  document.getElementById('welcomeSaved').value = '';
+  renderWelcomeStep();
+  openModal('welcomeModal');
+}
+
+function renderWelcomeStep() {
+  document.getElementById('welcomeStep1').hidden = welcomeStep !== 1;
+  document.getElementById('welcomeStep2').hidden = welcomeStep !== 2;
+  document.getElementById('welcomeStep3').hidden = welcomeStep !== 3;
+  document.getElementById('btnWelcomeBack').hidden = welcomeStep === 1;
+  document.getElementById('btnWelcomeNext').hidden = welcomeStep === 3;
+  document.getElementById('btnWelcomeFinish').hidden = welcomeStep !== 3;
+  document.querySelectorAll('#welcomeDots .wiz-dot').forEach((d, i) => d.classList.toggle('active', i < welcomeStep));
+  document.querySelectorAll('#welcomeModePicker .kind-opt').forEach((b) => b.classList.toggle('active', b.dataset.wmode === welcomeMode));
+  document.getElementById('welcomeName2Wrap').hidden = welcomeMode !== 'family';
+}
+
+function finishWelcomeSetup() {
+  const n1 = document.getElementById('welcomeName1').value.trim() || 'You';
+  const n2 = document.getElementById('welcomeName2').value.trim() || 'Partner';
+  const cash = Math.max(0, Number(document.getElementById('welcomeCash').value) || 0);
+  const debt = Math.max(0, Number(document.getElementById('welcomeDebt').value) || 0);
+  const inc = Math.max(0, Number(document.getElementById('welcomeInc').value) || 0);
+  const spent = Math.max(0, Number(document.getElementById('welcomeSpent').value) || 0);
+  const saved = Math.max(0, Number(document.getElementById('welcomeSaved').value) || 0);
+
+  const members = welcomeMode === 'family'
+    ? [{ id: 'm1', name: n1, color: '#1B7A54' }, { id: 'm2', name: n2, color: '#2F6690' }]
+    : [{ id: 'm1', name: n1, color: '#1B7A54' }];
+
+  const accounts = cash > 0 ? [{
+    id: makeId('acct'),
+    institution: 'Primary Bank',
+    name: welcomeMode === 'family' ? 'Joint Checking' : 'My Checking',
+    type: 'checking',
+    ownerId: welcomeMode === 'family' ? 'joint' : 'm1',
+    last4: '',
+    balance: cash,
+    apy: 0,
+    status: 'Manual',
+    lastSynced: null,
+    note: 'Added during Quick Setup',
+  }] : [];
+
+  const debts = debt > 0 ? [{
+    id: makeId('debt'),
+    debtKind: 'bank',
+    ownerId: welcomeMode === 'family' ? 'joint' : 'm1',
+    name: 'Total Debt (edit to break down)',
+    category: 'credit_card',
+    balance: debt,
+    originalBalance: debt,
+    apr: 0,
+    minimum: Math.round(debt * 0.03),
+    dueDay: null,
+    note: 'Added during Quick Setup',
+  }] : [];
+
+  const checkins = (inc > 0 || spent > 0 || saved > 0) ? [{
+    weekStart: getWeekStart(new Date()),
+    income: inc > 0 ? [{ id: makeId('inc'), source: 'Weekly Income', amount: inc, note: 'Quick Setup' }] : [],
+    categories: {
+      ...(spent > 0 ? { groceries: { amount: spent, items: [] } } : {}),
+      ...(saved > 0 ? { emergency_fund: { amount: saved, items: [] } } : {}),
+    },
+    debtPayments: {},
+    notes: 'First week added via Quick Setup',
+  }] : [];
+
+  saveState({
+    version: 3,
+    isSampleData: false,
+    cashOnHand: cash,
+    syncCashFromAccounts: true,
+    emergencyGoal: 10000,
+    profile: { mode: welcomeMode, householdName: welcomeMode === 'family' ? `${n1} & ${n2}` : n1, members },
+    accounts,
+    debts,
+    subscriptions: [],
+    monthlyPlan: { expectedIncome: inc > 0 ? Math.round(inc * 4.33) : 0, extraDebtBudget: 0, categories: {} },
+    checkins,
+    privacy: state.privacy,
+    sync: state.sync,
+    settings: { extraMonthlyPayment: 0, payoffStrategy: 'avalanche' },
+  });
+  closeModal('welcomeModal');
+  updateSidebarMeta();
+  navigate('dashboard');
+  showToast('Welcome to TrackCash! You are all set.');
+}
+
 function startFreshMode() {
-  if (!confirm('Clear sample data and start with a blank private ledger? You can load sample data again anytime in Data & Privacy.')) return;
+  if (!confirm('Clear sample data and run the 60-second setup? You can load sample data again anytime in Settings.')) return;
   saveState({
     version: 3,
     isSampleData: false,
@@ -2466,11 +2658,12 @@ function startFreshMode() {
     monthlyPlan: { expectedIncome: 0, extraDebtBudget: 0, categories: {} },
     checkins: [],
     privacy: state.privacy,
-    settings: { extraMonthlyPayment: 200, payoffStrategy: 'avalanche' },
+    sync: state.sync,
+    settings: { extraMonthlyPayment: 0, payoffStrategy: 'avalanche' },
   });
   updateSidebarMeta();
-  showToast('Fresh private ledger ready! Add your bank accounts and debts.');
-  navigate('accounts');
+  navigate('dashboard');
+  openWelcomeModal();
 }
 
 /* ==================== EVENT WIRING ==================== */
@@ -2521,6 +2714,34 @@ function bindEvents() {
   // Phone & Other PC Sync Hub (Simple, Friendly UX)
   document.getElementById('btnOpenSyncSidebar').addEventListener('click', openSyncModal);
   document.getElementById('btnOpenSyncSettings').addEventListener('click', openSyncModal);
+  document.getElementById('btnOpenSettingsSidebar').addEventListener('click', () => navigate('settings'));
+  document.getElementById('btnOpenWelcomeGuide').addEventListener('click', openWelcomeModal);
+
+  // Welcome 60-second setup wizard
+  document.querySelectorAll('#welcomeModePicker .kind-opt').forEach((btn) => {
+    btn.addEventListener('click', () => { welcomeMode = btn.dataset.wmode; renderWelcomeStep(); });
+  });
+  document.getElementById('btnWelcomeNext').addEventListener('click', () => { if (welcomeStep < 3) { welcomeStep += 1; renderWelcomeStep(); } });
+  document.getElementById('btnWelcomeBack').addEventListener('click', () => { if (welcomeStep > 1) { welcomeStep -= 1; renderWelcomeStep(); } });
+  document.getElementById('btnWelcomeFinish').addEventListener('click', finishWelcomeSetup);
+
+  // Weekly Check-In Quick Mode vs Detailed Mode
+  document.querySelectorAll('#checkinModeToggle .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setCheckinMode(btn.dataset.cimode));
+  });
+  document.getElementById('btnSwitchToDetailed').addEventListener('click', () => setCheckinMode('detailed'));
+  ['qciIncome', 'qciEssentials', 'qciLifestyle', 'qciSaved'].forEach((id) => {
+    document.getElementById(id).addEventListener('input', updateQuickSummary);
+  });
+  document.getElementById('btnQuickFillBills').addEventListener('click', () => {
+    const due = getBillsDueInWeek(checkinWeekStart);
+    if (due.total > 0) {
+      document.getElementById('qciEssentials').value = due.total.toFixed(2);
+      updateQuickSummary();
+      showToast(`Filled ${fmtMoney(due.total)} (${due.label}).`);
+    }
+  });
+  document.getElementById('btnSaveQuickCheckin').addEventListener('click', saveQuickCheckin);
   document.getElementById('btnToggleSyncPw').addEventListener('click', () => {
     const pw = document.getElementById('syncPassphrase');
     const isPw = pw.type === 'password';
